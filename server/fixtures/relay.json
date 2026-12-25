@@ -1,0 +1,877 @@
+{
+  "steps": [
+    {
+      "path": "settings",
+      "now": 1750000000,
+      "body": null,
+      "reply": {
+        "ntfy": {
+          "mode": "fallback",
+          "topic_configured": false,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [
+            "codex_bengalfox:primary:300"
+          ],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "01:00",
+            "end": "08:00"
+          }
+        }
+      },
+      "dispatch": []
+    },
+    {
+      "path": "snapshot",
+      "now": 1750000000,
+      "body": null,
+      "reply": {
+        "schema_version": 1,
+        "generated_at": 1750000000,
+        "daemon": {
+          "status": "waiting_for_pc",
+          "stale": true,
+          "poll_latency_seconds": null,
+          "last_codex_sample_at": null,
+          "last_antigravity_sample_at": null,
+          "ntfy_mode": "fallback",
+          "ntfy_enabled": false,
+          "ntfy_last_delivery_at": null,
+          "ntfy_last_error": null
+        },
+        "quotas": [],
+        "credits": {
+          "codex_credits": {
+            "status": "unavailable",
+            "has_credits": false,
+            "unlimited": false,
+            "balance": null,
+            "plan_type": null,
+            "observed_at": null
+          },
+          "codex_reset_credits": {
+            "status": "unavailable",
+            "available_count": 0,
+            "unknown_expiry_count": 0,
+            "items": []
+          },
+          "antigravity_ai_credits": {
+            "status": "unavailable",
+            "remaining_amount": null,
+            "plan_tier": null,
+            "use_g1_credits": false,
+            "observed_at": null
+          }
+        },
+        "radar": {
+          "status": "unavailable",
+          "updated_at": null,
+          "sources": {},
+          "reset_ledger": [],
+          "news": [],
+          "ratings": [],
+          "speed": []
+        },
+        "recent_events": []
+      },
+      "dispatch": []
+    },
+    {
+      "path": "fcm/register",
+      "now": 1750000000,
+      "body": {
+        "client_id": "mobile",
+        "fcm_token": "fixture_token_1234567890"
+      },
+      "reply": {
+        "ok": true,
+        "server_time": 1750000000,
+        "fcm_enabled": true,
+        "registered_devices": 1
+      },
+      "dispatch": []
+    },
+    {
+      "path": "fcm/register",
+      "now": 1750000000,
+      "body": {
+        "client_id": "tablet",
+        "fcm_token": "fixture_token_1234567890"
+      },
+      "reply": {
+        "ok": true,
+        "server_time": 1750000000,
+        "fcm_enabled": true,
+        "registered_devices": 1
+      },
+      "dispatch": []
+    },
+    {
+      "path": "relay/push",
+      "now": 1750000000,
+      "body": {
+        "snapshot": {
+          "recent_events": [
+            {
+              "event_id": "old",
+              "created_at": 1749999990,
+              "title": "Old"
+            }
+          ],
+          "quotas": [
+            {
+              "id": "pc"
+            },
+            {
+              "id": "antigravity:a",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "a",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 10.0,
+              "resets_at": 1750000010,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1750000000,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            },
+            {
+              "id": "antigravity:b",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "week",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 0.0,
+              "resets_at": null,
+              "reset_status": "unknown",
+              "source": "manual",
+              "observed_at": 1750000000,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "generated_at": 1750000000
+        }
+      },
+      "reply": {
+        "ok": true,
+        "server_time": 1750000000,
+        "pending_commands": [],
+        "client_heartbeats": {},
+        "fcm_status": {
+          "enabled": true,
+          "devices": 1,
+          "failed_event_ids": [],
+          "last_delivery_at": null,
+          "last_error": null
+        }
+      },
+      "dispatch": []
+    },
+    {
+      "path": "client/heartbeat",
+      "now": 1750000000,
+      "body": {
+        "client_id": "mobile"
+      },
+      "reply": {
+        "ok": true,
+        "server_time": 1750000000
+      },
+      "dispatch": []
+    },
+    {
+      "path": "settings",
+      "now": 1750000000,
+      "body": {
+        "ntfy": {
+          "mode": "off"
+        },
+        "rules": {
+          "quiet_hours": {
+            "enabled": true
+          }
+        }
+      },
+      "reply": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": false,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [
+            "codex_bengalfox:primary:300"
+          ],
+          "quiet_hours": {
+            "enabled": true
+          }
+        }
+      },
+      "dispatch": []
+    },
+    {
+      "path": "settings",
+      "now": 1750000000,
+      "body": null,
+      "reply": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": false,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [
+            "codex_bengalfox:primary:300"
+          ],
+          "quiet_hours": {
+            "enabled": true
+          }
+        }
+      },
+      "dispatch": []
+    },
+    {
+      "path": "antigravity/ingest",
+      "now": 1750000000,
+      "body": {
+        "buckets": [
+          {
+            "bucket_id": "a",
+            "remaining_percent": 10,
+            "resets_at": 1750000010
+          },
+          {
+            "bucket_id": "b",
+            "label": "week",
+            "duration_minutes": 10080
+          },
+          {}
+        ]
+      },
+      "reply": {
+        "ok": true,
+        "updated_buckets": 3,
+        "observed_at": 1750000000
+      },
+      "dispatch": []
+    },
+    {
+      "path": "test-push",
+      "now": 1750000000,
+      "body": {
+        "channel": "ntfy"
+      },
+      "reply": {
+        "ok": true,
+        "event_id": "relay_test_1750000000",
+        "ntfy_sent": false,
+        "fcm_sent": false,
+        "fcm_devices": 1,
+        "fcm_error": null
+      },
+      "dispatch": []
+    },
+    {
+      "path": "snapshot",
+      "now": 1750000000,
+      "body": null,
+      "reply": {
+        "recent_events": [
+          {
+            "event_id": "relay_test_1750000000",
+            "provider": "system",
+            "kind": "test",
+            "priority": 4,
+            "title": "Mana Moe 云中继测试",
+            "message": "云中继 → Google FCM 推送连通正常（通道：ntfy）",
+            "created_at": 1750000000,
+            "delivered_ntfy": false
+          },
+          {
+            "event_id": "old",
+            "created_at": 1749999990,
+            "title": "Old"
+          }
+        ],
+        "quotas": [
+          {
+            "id": "pc"
+          },
+          {
+            "id": "antigravity:a",
+            "provider": "antigravity",
+            "group": "Gemini",
+            "label": "a",
+            "window_label": "5 小时额度",
+            "duration_minutes": 300,
+            "remaining_percent": 10.0,
+            "resets_at": 1750000010,
+            "reset_status": "scheduled",
+            "source": "manual",
+            "observed_at": 1750000000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          },
+          {
+            "id": "antigravity:b",
+            "provider": "antigravity",
+            "group": "Gemini",
+            "label": "week",
+            "window_label": "每周额度",
+            "duration_minutes": 10080,
+            "remaining_percent": 0.0,
+            "resets_at": null,
+            "reset_status": "unknown",
+            "source": "manual",
+            "observed_at": 1750000000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          }
+        ],
+        "generated_at": 1750000000,
+        "daemon": {}
+      },
+      "dispatch": []
+    },
+    {
+      "path": "snapshot",
+      "now": 1750000091,
+      "body": null,
+      "reply": {
+        "recent_events": [
+          {
+            "event_id": "relay_test_1750000000",
+            "provider": "system",
+            "kind": "test",
+            "priority": 4,
+            "title": "Mana Moe 云中继测试",
+            "message": "云中继 → Google FCM 推送连通正常（通道：ntfy）",
+            "created_at": 1750000000,
+            "delivered_ntfy": false
+          },
+          {
+            "event_id": "old",
+            "created_at": 1749999990,
+            "title": "Old"
+          }
+        ],
+        "quotas": [
+          {
+            "id": "pc"
+          },
+          {
+            "id": "antigravity:a",
+            "provider": "antigravity",
+            "group": "Gemini",
+            "label": "a",
+            "window_label": "5 小时额度",
+            "duration_minutes": 300,
+            "remaining_percent": 10.0,
+            "resets_at": 1750000010,
+            "reset_status": "scheduled",
+            "source": "manual",
+            "observed_at": 1750000000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          },
+          {
+            "id": "antigravity:b",
+            "provider": "antigravity",
+            "group": "Gemini",
+            "label": "week",
+            "window_label": "每周额度",
+            "duration_minutes": 10080,
+            "remaining_percent": 0.0,
+            "resets_at": null,
+            "reset_status": "unknown",
+            "source": "manual",
+            "observed_at": 1750000000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          }
+        ],
+        "generated_at": 1750000000,
+        "daemon": {
+          "stale": true,
+          "status": "pc_offline"
+        }
+      },
+      "dispatch": []
+    },
+    {
+      "path": "relay/push",
+      "now": 1750000092,
+      "body": {
+        "snapshot": {
+          "recent_events": [
+            {
+              "event_id": "old",
+              "created_at": 1749999990,
+              "title": "Old"
+            },
+            {
+              "event_id": "radar_low",
+              "provider": "radar",
+              "priority": 3,
+              "created_at": 1750000000,
+              "title": "Low"
+            },
+            {
+              "event_id": "quota_1",
+              "provider": "antigravity",
+              "created_at": 1750000002,
+              "title": "Quota"
+            },
+            {
+              "event_id": "radar_hi",
+              "provider": "radar",
+              "priority": 4,
+              "created_at": 1750000001,
+              "title": "High"
+            }
+          ]
+        },
+        "settings": {
+          "ntfy": {
+            "mode": "off"
+          }
+        }
+      },
+      "reply": {
+        "ok": true,
+        "server_time": 1750000092,
+        "pending_commands": [
+          {
+            "type": "settings_patch",
+            "payload": {
+              "ntfy": {
+                "mode": "off"
+              },
+              "rules": {
+                "quiet_hours": {
+                  "enabled": true
+                }
+              }
+            },
+            "queued_at": 1750000000
+          },
+          {
+            "type": "antigravity_ingest",
+            "payload": {
+              "buckets": [
+                {
+                  "bucket_id": "a",
+                  "remaining_percent": 10,
+                  "resets_at": 1750000010
+                },
+                {
+                  "bucket_id": "b",
+                  "label": "week",
+                  "duration_minutes": 10080
+                },
+                {}
+              ]
+            },
+            "queued_at": 1750000000
+          },
+          {
+            "type": "test_push",
+            "payload": {
+              "channel": "ntfy"
+            },
+            "queued_at": 1750000000
+          }
+        ],
+        "client_heartbeats": {
+          "mobile": 1750000000
+        },
+        "fcm_status": {
+          "enabled": true,
+          "devices": 1,
+          "failed_event_ids": [],
+          "last_delivery_at": null,
+          "last_error": null
+        }
+      },
+      "dispatch": [
+        "radar_hi",
+        "quota_1"
+      ]
+    },
+    {
+      "path": "relay/push",
+      "now": 1750000093,
+      "body": {
+        "snapshot": {
+          "recent_events": [
+            {
+              "event_id": "old",
+              "created_at": 1749999990,
+              "title": "Old"
+            },
+            {
+              "event_id": "radar_low",
+              "provider": "radar",
+              "priority": 3,
+              "created_at": 1750000000,
+              "title": "Low"
+            },
+            {
+              "event_id": "quota_1",
+              "provider": "antigravity",
+              "created_at": 1750000002,
+              "title": "Quota"
+            },
+            {
+              "event_id": "radar_hi",
+              "provider": "radar",
+              "priority": 4,
+              "created_at": 1750000001,
+              "title": "High"
+            }
+          ]
+        },
+        "settings": {
+          "ntfy": {
+            "mode": "off"
+          }
+        }
+      },
+      "reply": {
+        "ok": true,
+        "server_time": 1750000093,
+        "pending_commands": [],
+        "client_heartbeats": {
+          "mobile": 1750000000
+        },
+        "fcm_status": {
+          "enabled": true,
+          "devices": 1,
+          "failed_event_ids": [],
+          "last_delivery_at": null,
+          "last_error": null
+        }
+      },
+      "dispatch": []
+    },
+    {
+      "path": "snapshot",
+      "now": 1750000094,
+      "body": null,
+      "reply": {
+        "recent_events": [
+          {
+            "event_id": "quota_1",
+            "provider": "antigravity",
+            "created_at": 1750000002,
+            "title": "Quota"
+          },
+          {
+            "event_id": "radar_hi",
+            "provider": "radar",
+            "priority": 4,
+            "created_at": 1750000001,
+            "title": "High"
+          },
+          {
+            "event_id": "radar_low",
+            "provider": "radar",
+            "priority": 3,
+            "created_at": 1750000000,
+            "title": "Low"
+          },
+          {
+            "event_id": "relay_test_1750000000",
+            "provider": "system",
+            "kind": "test",
+            "priority": 4,
+            "title": "Mana Moe 云中继测试",
+            "message": "云中继 → Google FCM 推送连通正常（通道：ntfy）",
+            "created_at": 1750000000,
+            "delivered_ntfy": false
+          },
+          {
+            "event_id": "old",
+            "created_at": 1749999990,
+            "title": "Old"
+          }
+        ],
+        "daemon": {}
+      },
+      "dispatch": []
+    },
+    {
+      "path": "events",
+      "now": 1750000094,
+      "body": null,
+      "reply": {
+        "events": [
+          {
+            "event_id": "quota_1",
+            "provider": "antigravity",
+            "created_at": 1750000002,
+            "title": "Quota"
+          },
+          {
+            "event_id": "radar_hi",
+            "provider": "radar",
+            "priority": 4,
+            "created_at": 1750000001,
+            "title": "High"
+          }
+        ]
+      },
+      "dispatch": []
+    },
+    {
+      "path": "settings",
+      "now": 1750000094,
+      "body": null,
+      "reply": {
+        "ntfy": {
+          "mode": "off"
+        }
+      },
+      "dispatch": []
+    },
+    {
+      "path": "relay/push",
+      "now": 1750000095,
+      "body": {
+        "snapshot": {
+          "recent_events": [
+            {
+              "event_id": "8",
+              "created_at": 1750000008,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "7",
+              "created_at": 1750000007,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "6",
+              "created_at": 1750000006,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "5",
+              "created_at": 1750000005,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "4",
+              "created_at": 1750000004,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "3",
+              "created_at": 1750000003,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "2",
+              "created_at": 1750000002,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "1",
+              "created_at": 1750000001,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "0",
+              "created_at": 1750000000,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "8",
+              "created_at": 1750000008,
+              "title": "Fresh"
+            },
+            {
+              "event_id": "expired",
+              "created_at": 1749996399,
+              "title": "Expired"
+            }
+          ]
+        }
+      },
+      "reply": {
+        "ok": true,
+        "server_time": 1750000095,
+        "pending_commands": [],
+        "client_heartbeats": {
+          "mobile": 1750000000
+        },
+        "fcm_status": {
+          "enabled": true,
+          "devices": 1,
+          "failed_event_ids": [],
+          "last_delivery_at": null,
+          "last_error": null
+        }
+      },
+      "dispatch": [
+        "4",
+        "5",
+        "6",
+        "7",
+        "8"
+      ]
+    }
+  ],
+  "saved": {
+    "snapshot": {
+      "recent_events": [
+        {
+          "event_id": "8",
+          "created_at": 1750000008,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "7",
+          "created_at": 1750000007,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "6",
+          "created_at": 1750000006,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "5",
+          "created_at": 1750000005,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "4",
+          "created_at": 1750000004,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "3",
+          "created_at": 1750000003,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "2",
+          "created_at": 1750000002,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "1",
+          "created_at": 1750000001,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "0",
+          "created_at": 1750000000,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "8",
+          "created_at": 1750000008,
+          "title": "Fresh"
+        },
+        {
+          "event_id": "expired",
+          "created_at": 1749996399,
+          "title": "Expired"
+        }
+      ]
+    },
+    "settings": {
+      "ntfy": {
+        "mode": "off"
+      }
+    },
+    "pc_last_push_at": 1750000095,
+    "pending_commands": [],
+    "client_heartbeats": {
+      "mobile": 1750000000
+    },
+    "extra_events": [
+      {
+        "event_id": "relay_test_1750000000",
+        "provider": "system",
+        "kind": "test",
+        "priority": 4,
+        "title": "Mana Moe 云中继测试",
+        "message": "云中继 → Google FCM 推送连通正常（通道：ntfy）",
+        "created_at": 1750000000,
+        "delivered_ntfy": false
+      }
+    ],
+    "fcm_tokens": {
+      "mobile": {
+        "token": "fixture_token_1234567890",
+        "device": "",
+        "updated_at": 1750000000
+      },
+      "tablet": {
+        "token": "fixture_token_1234567890",
+        "device": "",
+        "updated_at": 1750000000
+      }
+    },
+    "fcm_pushed_event_ids": [
+      "old",
+      "relay_test_1750000000",
+      "radar_low",
+      "quota_1",
+      "radar_hi",
+      "8",
+      "7",
+      "6",
+      "5",
+      "4",
+      "3",
+      "2",
+      "1",
+      "0",
+      "expired"
+    ],
+    "fcm_failed_event_ids": []
+  }
+}

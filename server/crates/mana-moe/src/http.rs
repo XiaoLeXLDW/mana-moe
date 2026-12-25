@@ -1,0 +1,237 @@
+use crate::{App, now};
+use axum::{
+    Json, Router,
+    body::to_bytes,
+    extract::{ConnectInfo, Query, Request, State},
+    http::{Method, StatusCode, Uri, header},
+    response::{IntoResponse, Response},
+};
+use mana_core::config::safe_settings;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
+use subtle::ConstantTimeEq;
+
+const BODY_LIMIT: usize = 1024 * 1024;
+const AUTH_WINDOW: Duration = Duration::from_secs(30);
+const MAX_FAILURES: usize = 16;
+
+#[derive(Clone)]
+struct Api {
+    app: App,
+    failures: Arc<Mutex<HashMap<IpAddr, (Instant, usize)>>>,
+}
+
+#[derive(Clone)]
+pub struct Peer {
+    ip: IpAddr,
+    port: Option<u16>,
+}
+
+impl Peer {
+    pub fn new(addr: SocketAddr, stream: &tokio::net::TcpStream) -> Self {
+        Self {
+            ip: addr.ip(),
+            port: stream.local_addr().ok().map(|addr| addr.port()),
+        }
+    }
+}
+
+impl
+    axum::extract::connect_info::Connected<axum::serve::IncomingStream<'_, tokio::net::TcpListener>>
+    for Peer
+{
+    fn connect_info(stream: axum::serve::IncomingStream<'_, tokio::net::TcpListener>) -> Self {
+        Self::new(*stream.remote_addr(), stream.io())
+    }
+}
+
+pub fn router(app: App) -> Router {
+    // Authenticate before route dispatch and before buffering any request body.
+    Router::new().fallback(handle).with_state(Api {
+        app,
+        failures: Arc::default(),
+    })
+}
+
+impl Api {
+    fn authorize(&self, ip: IpAddr, req: &Request, config: &Value) -> Result<(), StatusCode> {
+        let mut failures = self.failures.lock().unwrap();
+        if let Some((start, attempts)) = failures.get(&ip)
+            && start.elapsed() < AUTH_WINDOW
+            && *attempts >= MAX_FAILURES
+        {
+            return Err(StatusCode::TOO_MANY_REQUESTS);
+        }
+        let token = config["server"]["token"].as_str().unwrap_or("");
+        let mut auth = req.headers().get_all(header::AUTHORIZATION).iter();
+        let supplied = auth
+            .next()
+            .and_then(|v| v.as_bytes().strip_prefix(b"Bearer "));
+        if !token.is_empty()
+            && auth.next().is_none()
+            && supplied.is_some_and(|s| bool::from(s.ct_eq(token.as_bytes())))
+        {
+            failures.remove(&ip);
+            return Ok(());
+        }
+        failures.retain(|_, (start, _)| start.elapsed() < AUTH_WINDOW);
+        if failures.len() < 4096 || failures.contains_key(&ip) {
+            failures.entry(ip).or_insert((Instant::now(), 0)).1 += 1;
+        }
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
+
+pub(crate) fn contains_secret(config: &Value, obj: &Value) -> bool {
+    fn visit(value: &Value, matches: &impl Fn(&str) -> bool) -> bool {
+        match value {
+            Value::String(s) => matches(s),
+            Value::Array(a) => a.iter().any(|v| visit(v, matches)),
+            Value::Object(m) => m.iter().any(|(k, v)| matches(k) || visit(v, matches)),
+            _ => false,
+        }
+    }
+    let secrets = [
+        &config["server"]["token"],
+        &config["ntfy"]["token"],
+        &config["ntfy"]["topic"],
+        &config["relay"]["token"],
+    ]
+    .map(|v| v.as_str().filter(|s| !s.is_empty()));
+    visit(obj, &|s| {
+        secrets.iter().flatten().any(|secret| s.contains(*secret))
+    })
+}
+
+async fn handle(
+    State(api): State<Api>,
+    ConnectInfo(peer): ConnectInfo<Peer>,
+    req: Request,
+) -> Response {
+    let config = api.app.config();
+    // Keep-alive connections can outlive the listener that accepted them.
+    let stale = config["server"]["port"]
+        .as_u64()
+        .is_some_and(|p| peer.port.map(u64::from) != Some(p))
+        || (config["server"]["host"] == "127.0.0.1" && !peer.ip.is_loopback());
+    let result = if stale {
+        Err(StatusCode::FORBIDDEN)
+    } else if req.method() == Method::GET && req.uri().path() == "/api/v1/health" {
+        Ok(
+            json!({"ok":true,"app":"mana-moe-daemon","version":env!("CARGO_PKG_VERSION"),"server_time":now()}),
+        )
+    } else if let Err(code) = api.authorize(peer.ip, &req, &config) {
+        Err(code)
+    } else {
+        dispatch(&api.app, &config, req).await
+    };
+    let (mut code, mut obj) = match result {
+        Ok(body) => (StatusCode::OK, body),
+        Err(code) => {
+            let message = match code {
+                StatusCode::NOT_FOUND => "not found",
+                StatusCode::BAD_REQUEST => "invalid request",
+                StatusCode::UNAUTHORIZED => "unauthorized",
+                StatusCode::TOO_MANY_REQUESTS => "too many requests",
+                _ => "operation failed",
+            };
+            (code, json!({"error":message}))
+        }
+    };
+    if contains_secret(&config, &obj) {
+        code = StatusCode::INTERNAL_SERVER_ERROR;
+        obj = json!({});
+    }
+    (code, [(header::CACHE_CONTROL, "no-store")], Json(obj)).into_response()
+}
+
+fn events(app: &App, uri: &Uri) -> Result<Value, StatusCode> {
+    let Query(query) =
+        Query::<Vec<(String, String)>>::try_from_uri(uri).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let number = |name: &str, default: i64| {
+        query
+            .iter()
+            .find(|(k, v)| k == name && !v.is_empty())
+            .map_or(Ok(default), |(_, v)| {
+                v.trim().parse::<i64>().map_err(|_| StatusCode::BAD_REQUEST)
+            })
+    };
+    let since = number("since", 0)?;
+    let limit = number("limit", 50)?;
+    if since < 0 || !(1..=200).contains(&limit) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(json!({"events":app.notifier.events(since,limit as usize)}))
+}
+
+fn operation_error(err: anyhow::Error) -> StatusCode {
+    if err.is::<std::io::Error>() {
+        StatusCode::INTERNAL_SERVER_ERROR
+    } else {
+        StatusCode::BAD_REQUEST
+    }
+}
+
+async fn dispatch(app: &App, config: &Value, req: Request) -> Result<Value, StatusCode> {
+    let (parts, body) = req.into_parts();
+    let path = parts.uri.path();
+    match (parts.method, path) {
+        (Method::GET, "/api/v1/snapshot") => return Ok(app.snapshot()),
+        (Method::GET, "/api/v1/settings") => return Ok(safe_settings(config)),
+        (Method::GET, "/api/v1/events") => return events(app, &parts.uri),
+        (Method::PATCH, "/api/v1/settings")
+        | (
+            Method::POST,
+            "/api/v1/client/heartbeat" | "/api/v1/test-push" | "/api/v1/antigravity/ingest",
+        ) => (),
+        _ => return Err(StatusCode::NOT_FOUND),
+    }
+    let bytes = tokio::time::timeout(Duration::from_secs(10), to_bytes(body, BODY_LIMIT))
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    let obj: Value = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+    if !obj.is_object() || contains_secret(config, &obj) {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    match path {
+        "/api/v1/settings" => app.patch(&obj).map_err(operation_error),
+        "/api/v1/antigravity/ingest" => app.ingest(&obj).await.map_err(operation_error),
+        "/api/v1/client/heartbeat" => {
+            let id = obj["client_id"].as_str().unwrap_or("");
+            if !(1..=128).contains(&id.len())
+                || !id
+                    .bytes()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-'))
+            {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let ts = now();
+            app.notifier.heartbeat(id, ts);
+            Ok(json!({"ok":true,"server_time":ts}))
+        }
+        "/api/v1/test-push" => {
+            let channel = obj["channel"].as_str().unwrap_or("");
+            if !matches!(channel, "both" | "ntfy" | "event") {
+                return Err(StatusCode::BAD_REQUEST);
+            }
+            let event =
+                json!({"kind":"test","title":"Mana Moe test","message":"Test notification"});
+            let item = app
+                .notifier
+                .record(config, &event, channel, now())
+                .await
+                .map_err(operation_error)?;
+            Ok(json!({"ok":true,"event_id":item["event_id"],"ntfy_sent":item["delivered_ntfy"]}))
+        }
+        _ => Err(StatusCode::NOT_FOUND),
+    }
+}
+
+#[cfg(test)]
+mod tests;

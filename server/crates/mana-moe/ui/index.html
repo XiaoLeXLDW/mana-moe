@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Mana Moe</title>
+  <link rel="stylesheet" href="app.css">
+  <script defer src="mock.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <aside>
+    <header><img id="brand" width="42" height="42" alt="">Mana Moe</header>
+    <div id="status"></div>
+    <nav aria-label="主导航"></nav>
+    <footer><button class="plain" data-page="about"></button><small id="version"></small></footer>
+  </aside>
+  <main>
+    <section id="content"></section>
+    <footer id="bar" hidden></footer>
+  </main>
+  <dialog aria-labelledby="question">
+    <h2 id="question"></h2>
+    <p id="detail"></p>
+    <div class="row">
+      <button id="cancel" autofocus>取消</button>
+      <button class="primary" id="accept"></button>
+    </div>
+  </dialog>
+  <div role="status" id="toast" class="glass" hidden></div>
+</body>
+</html>

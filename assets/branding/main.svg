@@ -1,0 +1,163 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="2048" height="2048" viewBox="0 0 400 400" fill="none"
+     stroke-linecap="round" stroke-linejoin="round">
+  <title>Mana Moe · round flask of luminous blue elixir</title>
+  <defs>
+    <linearGradient id="glass" x1="109" y1="140" x2="272" y2="332" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#6596AB"/><stop offset=".23" stop-color="#345A76"/>
+      <stop offset=".53" stop-color="#233F5D"/><stop offset=".8" stop-color="#264664"/>
+      <stop offset="1" stop-color="#182A46"/>
+    </linearGradient>
+    <linearGradient id="potion" x1="122" y1="178" x2="253" y2="319" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#79FFF2"/><stop offset=".19" stop-color="#35E7EE"/>
+      <stop offset=".46" stop-color="#13BCE8"/><stop offset=".72" stop-color="#1884D5"/>
+      <stop offset="1" stop-color="#3652A1"/>
+    </linearGradient>
+    <linearGradient id="spiral" x1="116" y1="215" x2="273" y2="262" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#16A9E5"/><stop offset=".38" stop-color="#54F6F1"/>
+      <stop offset=".65" stop-color="#B3FFF2"/><stop offset="1" stop-color="#42DDEF"/>
+    </linearGradient>
+    <linearGradient id="silver" x1="146" y1="90" x2="261" y2="117" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#74A1AC"/><stop offset=".17" stop-color="#EBF3E5"/>
+      <stop offset=".43" stop-color="#ABC4C5"/><stop offset=".67" stop-color="#8BA5B2"/>
+      <stop offset=".87" stop-color="#567D91"/><stop offset="1" stop-color="#7D9DAB"/>
+    </linearGradient>
+    <linearGradient id="cork" x1="164" y1="39" x2="229" y2="87" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#F3BE78"/><stop offset=".31" stop-color="#D79556"/>
+      <stop offset=".69" stop-color="#B87547"/><stop offset="1" stop-color="#885543"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="63" y1="89" x2="77" y2="149" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FFECC1"/><stop offset=".45" stop-color="#FFE075"/>
+      <stop offset=".73" stop-color="#FFB645"/><stop offset="1" stop-color="#EC8B39"/>
+    </linearGradient>
+    <path id="bottle" d="M158 96 251 95 251 125Q253 132 262 136
+      C304 152 334 192 334 235C336 302 287 350 213 350
+      C139 352 83 311 73 251C65 200 91 160 134 141
+      Q153 132 157 125Z"/>
+    <path id="fluid" d="M90 217C101 202 114 198 126 197
+      C161 192 184 209 226 203C257 198 278 183 304 178
+      C320 195 326 218 322 246C313 303 276 335 213 338
+      C151 341 104 308 91 259Q85 237 90 217Z"/>
+    <path id="stopper" d="M159 55C159 46 175 40 198 39
+      C222 37 241 40 247 48Q249 53 247 60L239 87
+      Q206 98 172 89L160 62Q158 58 159 55Z"/>
+    <path id="ring" d="M147 85Q151 77 174 76L222 73
+      Q247 72 256 78Q261 81 262 87L262 101Q261 110 243 113
+      Q198 121 160 115Q146 113 145 105L144 94Q143 88 147 85Z"/>
+    <path id="spark" d="M70 90Q74 89 75 94
+      C78 110 81 116 98 118Q105 120 100 124
+      C85 130 81 134 80 151Q80 157 75 155
+      C71 139 68 133 50 130Q43 129 47 124
+      C63 119 67 114 68 95Q68 91 70 90Z"/>
+    <path id="little-spark" d="M109 66Q111 63 113 68
+      Q116 79 124 79Q129 81 125 83Q117 87 116 94
+      Q115 99 112 96Q109 87 101 85Q97 84 100 81Q108 77 109 66Z"/>
+    <clipPath id="inside"><use xlink:href="#bottle"/></clipPath>
+    <clipPath id="liquid-cut"><use xlink:href="#fluid"/></clipPath>
+    <clipPath id="cork-cut"><use xlink:href="#stopper"/></clipPath>
+    <clipPath id="metal-cut"><use xlink:href="#ring"/></clipPath>
+  </defs>
+  <!-- Shared die cut for the entire jar including the stopper and band. -->
+  <g fill="#FFFEF9" stroke="#FFFEF9" stroke-width="31">
+    <use xlink:href="#bottle"/><use xlink:href="#stopper"/><use xlink:href="#ring"/>
+    <g stroke-width="18"><use xlink:href="#spark"/><use xlink:href="#little-spark"/></g>
+  </g>
+  <use xlink:href="#bottle" fill="url(#glass)" stroke="#141F2D" stroke-width="7.1"/>
+  <g clip-path="url(#inside)">
+    <!-- Translucent facets on the neck and far inside wall. -->
+    <path d="m158 99 90-4 2 28q-44 14-89 5l-15 1Z" fill="#244356"/>
+    <path d="m166 111 13 1-2 17q-1 8-16 15l-22 8q23-15 25-22Z" fill="#A7D1D2"/>
+    <path d="m213 111 20-2 1 18 15 15q-18-4-24-7l-11-8Z" fill="#467C8F"/>
+    <path d="M77 223C79 180 111 150 145 140Q157 137 166 129
+      Q168 138 151 147C114 165 91 193 89 222Z" fill="#71A4AD"/>
+    <path d="M244 129Q252 130 263 140C306 157 330 191 332 221
+      Q326 190 295 174Q276 164 246 160Q255 156 274 158Q254 146 241 142Z" fill="#4B778A"/>
+    <path d="M144 157Q176 137 211 143C189 146 177 152 171 158Q164 164 153 165Z"
+          fill="#93B5C1" opacity=".58"/>
+    <path d="M330 207Q336 256 313 285C284 329 246 345 204 347
+      Q251 351 292 329L336 288 343 229Z" fill="#172E48"/>
+  </g>
+  <!-- A rising meniscus at the right makes the slanted liquid surface visible through the glass. -->
+  <use xlink:href="#fluid" fill="url(#potion)" stroke="#195C7F" stroke-width="3.7"/>
+  <g clip-path="url(#liquid-cut)">
+    <path d="M84 230Q106 194 144 201C181 205 205 219 256 202Q287 193 307 179
+      C302 194 283 213 261 219C222 231 181 216 143 215Q110 214 90 240Z"
+      fill="#6FFFF0"/>
+    <path d="M89 237C109 208 136 208 164 214Q149 216 132 225
+      Q107 239 109 252Q101 271 114 289Q86 265 89 237Z" fill="#1DC5EA"/>
+    <path d="M105 285C124 307 165 319 209 310C259 300 305 265 320 230
+      Q319 282 281 314Q250 342 204 342Q141 341 105 303Z" fill="#177DCC"/>
+    <path d="M145 321Q192 333 234 317C281 301 299 280 315 255
+      Q305 300 271 324C232 350 179 347 145 329Z" fill="#2F62B0"/>
+    <path d="M217 212C190 216 169 234 172 248C176 263 200 267 227 255
+      C211 270 183 274 165 263C143 249 152 222 185 214Z" fill="#137BB8"/>
+    <path d="M216 214C190 221 180 233 182 243C184 250 196 253 211 248
+      C197 258 177 259 169 249C158 234 177 216 199 211Z" fill="#43D8E5"/>
+    <!-- A broad S-shaped caustic bends around the entire round belly. -->
+    <path d="M96 246C99 266 120 280 153 282C198 286 245 267 269 245
+      C290 224 288 207 268 204Q254 202 231 210
+      C254 195 278 192 294 201C314 213 306 243 275 267
+      C242 294 190 309 147 300C116 294 99 277 96 261Z" fill="url(#spiral)"/>
+    <path d="M128 282C175 300 237 276 268 248Q240 279 189 289
+      C164 294 144 290 128 282Z" fill="#B0FFF3"/>
+    <path d="M263 200Q282 194 293 205Q298 211 296 222
+      Q295 212 287 209Q277 204 263 206Z" fill="#C7FFF3"/>
+    <path d="M126 310Q153 322 180 319m8-1 11-2" stroke="#4BAAE2" stroke-width="3.6"/>
+  </g>
+  <path d="M96 211Q110 197 129 196C163 193 182 208 215 204Q232 203 246 198"
+        stroke="#CAFFF1" stroke-width="4"/>
+  <path d="M269 191q19-9 34-12" stroke="#97FFEC" stroke-width="3.3"/>
+  <!-- Bubbles have both a soft body and a crisp submerged glint. -->
+  <g>
+    <circle cx="145" cy="174" r="8.8" fill="#74CFD2" stroke="#203F59" stroke-width="2.4"/>
+    <path d="M140 172q2-4 6-4" stroke="#E8FFEF" stroke-width="2.5"/>
+    <circle cx="160.2" cy="160.5" r="3.9" fill="#B1EEEC"/>
+    <circle cx="125" cy="237" r="8.6" fill="#81F7F0" stroke="#29A9CD" stroke-width="2.2"/>
+    <circle cx="122.3" cy="234.2" r="2.8" fill="#E3FFF0"/>
+    <circle cx="134" cy="254" r="3.4" fill="#94FFF1"/>
+    <circle cx="249" cy="232" r="7.6" fill="#49DCF0" stroke="#169BC8" stroke-width="2.1"/>
+    <circle cx="246.8" cy="229.7" r="2.4" fill="#D5FFF1"/>
+    <circle cx="261" cy="219" r="3.1" fill="#ACFFF1"/>
+    <circle cx="218" cy="181" r="4.6" fill="#7CBCBF"/>
+    <circle cx="216.7" cy="179.6" r="1.5" fill="#DBF5E8"/>
+  </g>
+  <!-- Crisp upper-left cut-glass reflection and the bounced blue light beneath it. -->
+  <path d="M88 205C92 182 112 160 135 152Q144 150 143 154
+    C122 166 111 183 105 199Q100 211 91 213Q86 214 88 205Z" fill="#C9F6EF"/>
+  <path d="M101 183q9-18 23-24" stroke="#FAFFF2" stroke-width="3.6"/>
+  <path d="M84 224q1-7 5-9 4-2 4 5l-1 9q-1 7-5 7-4 0-4-5Z" fill="#E8FFF5"/>
+  <path d="M86 244q5 46 39 71c-27-15-41-41-44-64Z" fill="#75D7E6"/>
+  <path d="M303 271q18-20 22-47m-8-20q-2-10-7-16" stroke="#8CD8E0" stroke-width="2.9"/>
+  <path d="M198 343q28 2 53-9" stroke="#67B7CF" stroke-width="3.2"/>
+  <!-- Cork with a separate top ellipse, long grain and two small nicks. -->
+  <use xlink:href="#stopper" fill="url(#cork)" stroke="#243039" stroke-width="6.6"/>
+  <g clip-path="url(#cork-cut)">
+    <path d="m225 55 26-4-9 40-23 4q9-17 6-40Z" fill="#996246"/>
+    <path d="m162 59 14 2 7 27-10 2Z" fill="#EEAD67"/>
+    <path d="M167 57q35 11 77-5" stroke="#95623F" stroke-width="4"/>
+    <path d="m189 68 3 5m20-9-1 7m15-4-2 5" stroke="#98613F" stroke-width="3.4"/>
+  </g>
+  <path d="M163 51C174 41 212 39 235 44Q243 46 242 49
+    C231 58 194 62 172 58Q162 56 163 51Z" fill="#ECC18A" stroke="#A77148" stroke-width="2.5"/>
+  <path d="M167 51q12-7 29-8" stroke="#FFE2AA" stroke-width="3.8"/>
+  <path d="m184 51 6-2m17-2 4 1m9 3 5-2" stroke="#BD8B5B" stroke-width="2.5"/>
+  <!-- Silver mounting ring with a warm brass retaining band and an inset dark seam. -->
+  <use xlink:href="#ring" fill="url(#silver)" stroke="#26303A" stroke-width="6.2"/>
+  <g clip-path="url(#metal-cut)">
+    <path d="M142 90Q165 95 199 92C223 91 248 87 265 81L267 91
+      Q202 111 144 99Z" fill="#EFB864" stroke="#AC7A48" stroke-width="2.2"/>
+    <path d="m163 83 14-2 1 24-14 3Z" fill="#FFEFBA" opacity=".65"/>
+    <path d="m177 80 6-1 1 26-6 1Z" fill="#FFF6D1" opacity=".81"/>
+    <path d="M145 105Q166 114 204 110T263 100L263 111Q216 126 144 116Z" fill="#486D7B"/>
+    <path d="m222 78 12-2 1 14-12 2Z" fill="#DC963F" opacity=".75"/>
+  </g>
+  <path d="M153 86q7-4 17-5m57-2 15-1" stroke="#FFF0CA" stroke-width="3.6"/>
+  <path d="M153 105q6 2 13 2" stroke="#EEFFF0" stroke-width="3.2"/>
+  <!-- Precious-metal glint, faceted instead of blurred. -->
+  <use xlink:href="#spark" fill="url(#gold)" stroke="#5B4841" stroke-width="4.7"/>
+  <path d="M71.8 97q2 19 5 25l-24 5q14-5 19-30Z" fill="#FFF3AC"/>
+  <path d="M77 122q6 0 17-1-12 5-16 22Z" fill="#F5A63F"/>
+  <path d="M72 108q-1 8-4 12" stroke="#FFFADE" stroke-width="2.8"/>
+  <use xlink:href="#little-spark" fill="#FFD88A" stroke="#63513E" stroke-width="3.6"/>
+  <path d="m111 73 2 9-8 1q5-3 6-10Z" fill="#FFF4C1"/>
+</svg>

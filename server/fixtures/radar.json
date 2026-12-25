@@ -1,0 +1,504 @@
+{
+  "initial": {
+    "status": "unavailable",
+    "updated_at": null,
+    "sources": {
+      "home": {
+        "status": "unavailable",
+        "last_success_at": null,
+        "last_error": null
+      },
+      "ratings": {
+        "status": "unavailable",
+        "last_success_at": null,
+        "last_error": null
+      },
+      "speed": {
+        "status": "unavailable",
+        "last_success_at": null,
+        "last_error": null
+      }
+    },
+    "reset_ledger": [],
+    "news": [],
+    "ratings": [],
+    "speed": []
+  },
+  "polls": [
+    {
+      "sources": [
+        "<!doctype html><body>\n<script>const fake = '<li data-news-entry><h4 class=\"news-title\">fake</h4></li>';</script>\n<!--<li data-ledger-event></li>-->\n<section id=\"reset-ledger\">\n<li data-ledger-event=\"x:123\"><time datetime=\"2026-11-13\">Nov 13</time>\n<span class=\"qr-ledger-title\">Reset <b>notice</b> &amp; more</span><div class=\"qr-ledger-body\">\n<p>Changed limits</p><p class=\"qr-ledger-links\"><a href=\"/reset?session=removed#private\">Details</a></p></div></li>\n</section>\n<li data-news-entry><h4 class=\"news-title\">Model &#x65b0;闻</h4>\n<p class=\"news-summary\">A  summary</p><time class=\"news-time\" datetime=\"2026-11-25T03:36:39Z\">Today</time>\n<a class=\"news-source\" href=\"https://example.org/news\">Source</a></li>\n<li data-news-entry><h4 class=\"news-title\">事件</h4>\n<p class=\"news-summary\">Service Disruption</p><time class=\"news-time\" datetime=\"2026-11-25T13:25:32\"></time>\n<a class=\"news-source\" href=\"https://name:pw@example.org/private\">ignored</a></li>\n<li data-news-entry><p class=\"news-summary\">ignored without title</p></li>\n</body>",
+        "{\"ok\": true, \"models\": [{\"id\": \"gpt-6-astra-max\", \"average\": 8.8, \"count\": 8}, {\"id\": \"bad\", \"average\": false, \"count\": 0}, {\"id\": \"bad\", \"average\": 5, \"count\": -1}, null]}",
+        "{\"contract\": \"deng-speed-public/1\", \"window\": \"5m\", \"items\": [{\"model\": \"gpt-6.2-sol\", \"outputTokS\": 46.08}, {\"model\": \"bad\", \"outputTokS\": true}]}"
+      ],
+      "expected": {
+        "status": "ok",
+        "updated_at": 100,
+        "sources": {
+          "home": {
+            "status": "ok",
+            "last_success_at": 100,
+            "last_error": null
+          },
+          "ratings": {
+            "status": "ok",
+            "last_success_at": 100,
+            "last_error": null
+          },
+          "speed": {
+            "status": "ok",
+            "last_success_at": 100,
+            "last_error": null
+          }
+        },
+        "reset_ledger": [
+          {
+            "title": "Reset notice & more",
+            "date": "2026-11-13",
+            "detail": "Changed limits",
+            "url": "https://codexradar.com/reset",
+            "importance": "high"
+          }
+        ],
+        "news": [
+          {
+            "title": "Model 新闻",
+            "published_at": "2026-11-25 11:36",
+            "summary": "A summary",
+            "url": "https://example.org/news",
+            "importance": "normal"
+          },
+          {
+            "title": "事件",
+            "published_at": "2026-11-25 13:25",
+            "summary": "Service Disruption",
+            "url": "",
+            "importance": "high"
+          }
+        ],
+        "ratings": [
+          {
+            "model": "gpt-6-astra-max",
+            "score": 8.8,
+            "sample_count": 8
+          }
+        ],
+        "speed": [
+          {
+            "model": "gpt-6.2-sol",
+            "tokens_per_second": 46.08,
+            "window": "5m"
+          }
+        ]
+      }
+    },
+    {
+      "sources": [
+        "<html></html>",
+        "{}",
+        "{\"contract\": \"unknown\", \"window\": \"5m\", \"items\": [{\"model\": \"gpt-6.2-sol\", \"outputTokS\": 46.08}, {\"model\": \"bad\", \"outputTokS\": true}]}"
+      ],
+      "expected": {
+        "status": "partial_failure",
+        "updated_at": 100,
+        "sources": {
+          "home": {
+            "status": "error",
+            "last_success_at": 100,
+            "last_error": "public source unavailable or unsupported"
+          },
+          "ratings": {
+            "status": "error",
+            "last_success_at": 100,
+            "last_error": "public source unavailable or unsupported"
+          },
+          "speed": {
+            "status": "error",
+            "last_success_at": 100,
+            "last_error": "public source unavailable or unsupported"
+          }
+        },
+        "reset_ledger": [
+          {
+            "title": "Reset notice & more",
+            "date": "2026-11-13",
+            "detail": "Changed limits",
+            "url": "https://codexradar.com/reset",
+            "importance": "high"
+          }
+        ],
+        "news": [
+          {
+            "title": "Model 新闻",
+            "published_at": "2026-11-25 11:36",
+            "summary": "A summary",
+            "url": "https://example.org/news",
+            "importance": "normal"
+          },
+          {
+            "title": "事件",
+            "published_at": "2026-11-25 13:25",
+            "summary": "Service Disruption",
+            "url": "",
+            "importance": "high"
+          }
+        ],
+        "ratings": [
+          {
+            "model": "gpt-6-astra-max",
+            "score": 8.8,
+            "sample_count": 8
+          }
+        ],
+        "speed": [
+          {
+            "model": "gpt-6.2-sol",
+            "tokens_per_second": 46.08,
+            "window": "5m"
+          }
+        ]
+      }
+    },
+    {
+      "sources": [
+        "<section id=\"codex-reviewed-news\"></section>",
+        "{\"ok\": true, \"models\": []}",
+        "bad"
+      ],
+      "expected": {
+        "status": "partial_failure",
+        "updated_at": 102,
+        "sources": {
+          "home": {
+            "status": "ok",
+            "last_success_at": 102,
+            "last_error": null
+          },
+          "ratings": {
+            "status": "ok",
+            "last_success_at": 102,
+            "last_error": null
+          },
+          "speed": {
+            "status": "error",
+            "last_success_at": 100,
+            "last_error": "public source unavailable or unsupported"
+          }
+        },
+        "reset_ledger": [],
+        "news": [],
+        "ratings": [],
+        "speed": [
+          {
+            "model": "gpt-6.2-sol",
+            "tokens_per_second": 46.08,
+            "window": "5m"
+          }
+        ]
+      }
+    }
+  ],
+  "importance": [
+    {
+      "category": "news",
+      "item": {
+        "title": "Andrew 说明 Codex 侧聊保存与搜索"
+      },
+      "expected": "normal"
+    },
+    {
+      "category": "news",
+      "item": {
+        "title": "OpenAI 通报部分 ChatGPT 套餐会话错误率升高"
+      },
+      "expected": "high"
+    },
+    {
+      "category": "news",
+      "item": {
+        "summary": "DEGRADED PERFORMANCE"
+      },
+      "expected": "high"
+    },
+    {
+      "category": "news",
+      "item": {
+        "detail": "限流",
+        "importance": "normal"
+      },
+      "expected": "normal"
+    },
+    {
+      "category": "news",
+      "item": {
+        "importance": "high"
+      },
+      "expected": "high"
+    },
+    {
+      "category": "reset_ledger",
+      "item": {
+        "title": "Routine ledger",
+        "importance": "normal"
+      },
+      "expected": "high"
+    }
+  ],
+  "changes": [
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "error"
+          }
+        },
+        "reset_ledger": [],
+        "news": []
+      },
+      "config": {},
+      "event": null,
+      "seen": null
+    },
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "ok"
+          }
+        },
+        "reset_ledger": [],
+        "news": [
+          {
+            "title": "初始故障"
+          }
+        ]
+      },
+      "config": {},
+      "event": null,
+      "seen": [
+        "5d9c3695a1a4987aeecbfdc993617c107eb7a81ac856bb7cb514edff5e726631"
+      ]
+    },
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "ok"
+          }
+        },
+        "reset_ledger": [],
+        "news": [
+          {
+            "title": "更新"
+          }
+        ]
+      },
+      "config": {},
+      "event": null,
+      "seen": [
+        "5d9c3695a1a4987aeecbfdc993617c107eb7a81ac856bb7cb514edff5e726631",
+        "ac4683b8562eee7f8dab4e9f4faa7fb496ecae13ecfc6d1ce2bf462e06d51777"
+      ]
+    },
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "ok"
+          }
+        },
+        "reset_ledger": [],
+        "news": [
+          {
+            "title": " 通报 \"故障\" ",
+            "url": "/test,abc",
+            "published_at": "12:45"
+          }
+        ]
+      },
+      "config": {},
+      "event": {
+        "provider": "radar",
+        "kind": "news",
+        "priority": 4,
+        "title": "Codex 重要情报",
+        "message": " 通报 \"故障\" "
+      },
+      "seen": [
+        "2001396973ccbc11e793448493b96204cf394ee33c1c4a7f35f0aadb1fad2e98",
+        "5d9c3695a1a4987aeecbfdc993617c107eb7a81ac856bb7cb514edff5e726631",
+        "ac4683b8562eee7f8dab4e9f4faa7fb496ecae13ecfc6d1ce2bf462e06d51777"
+      ]
+    },
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "ok"
+          }
+        },
+        "reset_ledger": [
+          {
+            "title": "Reset A",
+            "date": "2026-03-04"
+          }
+        ],
+        "news": []
+      },
+      "config": {},
+      "event": {
+        "provider": "radar",
+        "kind": "reset_ledger",
+        "priority": 4,
+        "title": "Codex 站方重置台账",
+        "message": "Reset A"
+      },
+      "seen": [
+        "2001396973ccbc11e793448493b96204cf394ee33c1c4a7f35f0aadb1fad2e98",
+        "5d9c3695a1a4987aeecbfdc993617c107eb7a81ac856bb7cb514edff5e726631",
+        "ac4683b8562eee7f8dab4e9f4faa7fb496ecae13ecfc6d1ce2bf462e06d51777",
+        "ec00581a3c900584dc954f3d32ac3a8e5935182e82a29c7b729fcdb776b5bf2c"
+      ]
+    },
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "ok"
+          }
+        },
+        "reset_ledger": [
+          {
+            "title": "Reset B"
+          }
+        ],
+        "news": [
+          {
+            "title": "中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断"
+          },
+          {
+            "title": "限流"
+          },
+          {
+            "title": "宕机"
+          }
+        ]
+      },
+      "config": {},
+      "event": {
+        "provider": "radar",
+        "kind": "radar_digest",
+        "priority": 4,
+        "title": "Codex 重要雷达 (4 条)",
+        "message": "• Reset B\n• 中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断中断\n• 限流\n… 另有 1 条，详见雷达板块"
+      },
+      "seen": [
+        "2001396973ccbc11e793448493b96204cf394ee33c1c4a7f35f0aadb1fad2e98",
+        "5d9c3695a1a4987aeecbfdc993617c107eb7a81ac856bb7cb514edff5e726631",
+        "6d715a914b829aa7626fec1cb50d539f9718a8c84bdbd747e5ae8b8a83492cef",
+        "9dd0111fc33177587aeebce0c13f854115c22bb0f4d8dd831ca517c9a21a6091",
+        "ac4683b8562eee7f8dab4e9f4faa7fb496ecae13ecfc6d1ce2bf462e06d51777",
+        "b77f44d6fee78b855d70aff691a349052e3934d199e9488308fe23bdf6462056",
+        "c4f24f7ce2c2b09facb58648a24b906635affeaf50b4a74d60044c6d690f86d0",
+        "ec00581a3c900584dc954f3d32ac3a8e5935182e82a29c7b729fcdb776b5bf2c"
+      ]
+    },
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "ok"
+          }
+        },
+        "reset_ledger": [],
+        "news": [
+          {
+            "title": "暂停通报"
+          }
+        ]
+      },
+      "config": {
+        "rules": {
+          "radar_notifications_enabled": false
+        }
+      },
+      "event": null,
+      "seen": [
+        "2001396973ccbc11e793448493b96204cf394ee33c1c4a7f35f0aadb1fad2e98",
+        "5d9c3695a1a4987aeecbfdc993617c107eb7a81ac856bb7cb514edff5e726631",
+        "6d715a914b829aa7626fec1cb50d539f9718a8c84bdbd747e5ae8b8a83492cef",
+        "9c7bd47b1739a3dd9e2abe53f45d66b7d01dd1e2a85540aeb345957c1ac27820",
+        "9dd0111fc33177587aeebce0c13f854115c22bb0f4d8dd831ca517c9a21a6091",
+        "ac4683b8562eee7f8dab4e9f4faa7fb496ecae13ecfc6d1ce2bf462e06d51777",
+        "b77f44d6fee78b855d70aff691a349052e3934d199e9488308fe23bdf6462056",
+        "c4f24f7ce2c2b09facb58648a24b906635affeaf50b4a74d60044c6d690f86d0",
+        "ec00581a3c900584dc954f3d32ac3a8e5935182e82a29c7b729fcdb776b5bf2c"
+      ]
+    },
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "ok"
+          }
+        },
+        "reset_ledger": [],
+        "news": [
+          {
+            "title": "暂停故障"
+          }
+        ]
+      },
+      "config": {
+        "radar_notifications": {
+          "enabled": false
+        }
+      },
+      "event": null,
+      "seen": [
+        "2001396973ccbc11e793448493b96204cf394ee33c1c4a7f35f0aadb1fad2e98",
+        "5d9c3695a1a4987aeecbfdc993617c107eb7a81ac856bb7cb514edff5e726631",
+        "6d715a914b829aa7626fec1cb50d539f9718a8c84bdbd747e5ae8b8a83492cef",
+        "714bd0d79a3f820935feb1cfd2184f44f16abc7321bf06996c4f2caf2e5510e2",
+        "9c7bd47b1739a3dd9e2abe53f45d66b7d01dd1e2a85540aeb345957c1ac27820",
+        "9dd0111fc33177587aeebce0c13f854115c22bb0f4d8dd831ca517c9a21a6091",
+        "ac4683b8562eee7f8dab4e9f4faa7fb496ecae13ecfc6d1ce2bf462e06d51777",
+        "b77f44d6fee78b855d70aff691a349052e3934d199e9488308fe23bdf6462056",
+        "c4f24f7ce2c2b09facb58648a24b906635affeaf50b4a74d60044c6d690f86d0",
+        "ec00581a3c900584dc954f3d32ac3a8e5935182e82a29c7b729fcdb776b5bf2c"
+      ]
+    },
+    {
+      "snapshot": {
+        "sources": {
+          "home": {
+            "status": "ok"
+          }
+        },
+        "reset_ledger": [],
+        "news": [
+          {
+            "title": "暂停通报"
+          },
+          {
+            "title": "暂停故障"
+          }
+        ]
+      },
+      "config": {},
+      "event": null,
+      "seen": [
+        "2001396973ccbc11e793448493b96204cf394ee33c1c4a7f35f0aadb1fad2e98",
+        "5d9c3695a1a4987aeecbfdc993617c107eb7a81ac856bb7cb514edff5e726631",
+        "6d715a914b829aa7626fec1cb50d539f9718a8c84bdbd747e5ae8b8a83492cef",
+        "714bd0d79a3f820935feb1cfd2184f44f16abc7321bf06996c4f2caf2e5510e2",
+        "9c7bd47b1739a3dd9e2abe53f45d66b7d01dd1e2a85540aeb345957c1ac27820",
+        "9dd0111fc33177587aeebce0c13f854115c22bb0f4d8dd831ca517c9a21a6091",
+        "ac4683b8562eee7f8dab4e9f4faa7fb496ecae13ecfc6d1ce2bf462e06d51777",
+        "b77f44d6fee78b855d70aff691a349052e3934d199e9488308fe23bdf6462056",
+        "c4f24f7ce2c2b09facb58648a24b906635affeaf50b4a74d60044c6d690f86d0",
+        "ec00581a3c900584dc954f3d32ac3a8e5935182e82a29c7b729fcdb776b5bf2c"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,124 @@
+[
+  {
+    "event": null,
+    "push": false
+  },
+  {
+    "event": [],
+    "push": false
+  },
+  {
+    "event": "bad",
+    "push": false
+  },
+  {
+    "event": {},
+    "push": false
+  },
+  {
+    "event": {
+      "event_id": "empty"
+    },
+    "push": false
+  },
+  {
+    "event": {
+      "title": "missing id"
+    },
+    "push": false
+  },
+  {
+    "event": {
+      "event_id": "",
+      "message": "missing id"
+    },
+    "push": false
+  },
+  {
+    "event": {
+      "event_id": "info",
+      "message": "ok"
+    },
+    "push": true
+  },
+  {
+    "event": {
+      "event_id": "a",
+      "provider": "antigravity",
+      "priority": 3,
+      "title": "ok"
+    },
+    "push": true
+  },
+  {
+    "event": {
+      "event_id": "b",
+      "provider": "codex",
+      "priority": 1,
+      "title": "ok"
+    },
+    "push": true
+  },
+  {
+    "event": {
+      "event_id": "news",
+      "provider": "radar",
+      "title": "Radar"
+    },
+    "push": false
+  },
+  {
+    "event": {
+      "event_id": "news",
+      "provider": "radar",
+      "title": "Radar",
+      "priority": 2
+    },
+    "push": false
+  },
+  {
+    "event": {
+      "event_id": "news",
+      "provider": "radar",
+      "title": "Radar",
+      "priority": 3
+    },
+    "push": false
+  },
+  {
+    "event": {
+      "event_id": "news",
+      "provider": "radar",
+      "title": "Radar",
+      "priority": "3"
+    },
+    "push": false
+  },
+  {
+    "event": {
+      "event_id": "news",
+      "provider": "radar",
+      "title": "Radar",
+      "priority": 4
+    },
+    "push": true
+  },
+  {
+    "event": {
+      "event_id": "news",
+      "provider": "radar",
+      "title": "Radar",
+      "priority": "4"
+    },
+    "push": true
+  },
+  {
+    "event": {
+      "event_id": "news",
+      "provider": "radar",
+      "title": "Radar",
+      "priority": 5
+    },
+    "push": true
+  }
+]

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mana Moe</string>
+    <string name="widget_compact_name">Mana Moe 蓝条（紧凑 2×2）</string>
+    <string name="widget_panorama_name">Mana Moe 蓝条全景（4×2）</string>
+    <string name="widget_refresh_cd">刷新蓝条数据</string>
+    <string name="widget_compact_desc">查看排序最前的两个额度窗口、剩余百分比和重置时间。</string>
+    <string name="widget_panorama_desc">查看排序最前的四个额度窗口、重置时间和 Codex 点数及重置券。</string>
+</resources>

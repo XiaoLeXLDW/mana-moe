@@ -1,0 +1,84 @@
+name: Server checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify repository
+        shell: pwsh
+        run: ./scripts/verify-repository.ps1
+      - name: Install project Rust and llvm-mingw
+        run: ./scripts/bootstrap-rust.ps1
+      - name: Check, test and build PC companion
+        run: |
+          . ./scripts/env-rust.ps1
+          Set-Location server
+          cargo fmt --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --all-targets --locked -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo build --locked --release -p mana-moe
+      - name: Package PC companion
+        run: ./scripts/package-server.ps1
+      - name: Upload Windows ZIP and checksum
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          retention-days: 14
+          if-no-files-found: error
+          name: mana-moe-windows-x64
+          path: |
+            dist/ManaMoe-Server-*-windows-x64.zip
+            dist/ManaMoe-Server-*-windows-x64.zip.sha256
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Verify repository
+        shell: pwsh
+        run: ./scripts/verify-repository.ps1
+      - name: Install musl tools and Rust target
+        working-directory: server
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y musl-tools
+          cargo --version
+          rustup target add x86_64-unknown-linux-musl
+      - name: Test core and relay, build static relay
+        working-directory: server
+        run: |
+          sep=$(printf '\x1f')
+          export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=${HOME}=/user${sep}--remap-path-prefix=${GITHUB_WORKSPACE}=/workspace${sep}--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo${sep}--remap-path-prefix=${RUSTUP_HOME:-$HOME/.rustup}=/rustup"
+          cargo test --locked -p mana-core -p mana-moe-relay
+          cargo build --locked --release -p mana-moe-relay --target x86_64-unknown-linux-musl
+          tar -czf mana-moe-relay-linux-x64.tar.gz \
+            -C target/x86_64-unknown-linux-musl/release mana-moe-relay \
+            -C "$GITHUB_WORKSPACE" LICENSE THIRD_PARTY_NOTICES.md licenses
+      - name: Upload Linux relay
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          retention-days: 14
+          if-no-files-found: error
+          name: mana-moe-relay-linux-x64
+          path: server/mana-moe-relay-linux-x64.tar.gz

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@android:id/background"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_dark"
+    android:orientation="vertical"
+    android:paddingHorizontal="10dp"
+    android:paddingVertical="6dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <ImageView
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:contentDescription="@string/app_name"
+            android:src="@drawable/brand_app_icon" />
+
+        <TextView
+            android:id="@+id/widget_title"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:text="Mana Moe · 蓝条全景"
+            android:textColor="#FFF2F6FC"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:includeFontPadding="false" />
+
+        <TextView
+            android:id="@+id/widget_credits_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp"
+            android:background="@drawable/widget_pill_bg"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="2dp"
+            android:maxLines="1"
+            android:text="点 22,761 · 券 0"
+            android:textColor="#FFFFC857"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:includeFontPadding="false" />
+
+        <TextView
+            android:id="@+id/widget_refresh_btn"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/widget_pill_bg"
+            android:paddingHorizontal="8dp"
+            android:paddingVertical="2dp"
+            android:text="刷新"
+            android:textColor="#FF5CE1FF"
+            android:textSize="10sp"
+            android:textStyle="bold"
+            android:includeFontPadding="false" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_marginTop="3dp"
+        android:layout_weight="1"
+        android:orientation="horizontal">
+
+        <!-- Left Column: Slots 1 & 2 -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/p_slot1_label" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Codex 周" android:textColor="#FFD5E0F0" android:textSize="11sp" android:includeFontPadding="false" />
+                <TextView android:id="@+id/p_slot1_pct" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="87%" android:textColor="#FF00D4FF" android:textSize="11sp" android:textStyle="bold" android:includeFontPadding="false" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/p_slot1_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="1dp" android:max="100" android:progress="87" android:progressDrawable="@drawable/widget_progress_cyan" />
+            <TextView android:id="@+id/p_slot1_reset" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp" android:ellipsize="end" android:maxLines="1" android:text="重置 2天" android:textColor="#FFAAB8CD" android:textSize="9sp" android:includeFontPadding="false" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/p_slot2_label" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Codex 5h" android:textColor="#FFD5E0F0" android:textSize="11sp" android:includeFontPadding="false" />
+                <TextView android:id="@+id/p_slot2_pct" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="64%" android:textColor="#FF38F2B8" android:textSize="11sp" android:textStyle="bold" android:includeFontPadding="false" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/p_slot2_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="1dp" android:max="100" android:progress="64" android:progressDrawable="@drawable/widget_progress_cyan" />
+            <TextView android:id="@+id/p_slot2_reset" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp" android:ellipsize="end" android:maxLines="1" android:text="重置 3小时" android:textColor="#FFAAB8CD" android:textSize="9sp" android:includeFontPadding="false" />
+        </LinearLayout>
+
+        <!-- Right Column: Slots 3 & 4 -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:gravity="center_vertical"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/p_slot3_label" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Gemini 周" android:textColor="#FFD5E0F0" android:textSize="11sp" android:includeFontPadding="false" />
+                <TextView android:id="@+id/p_slot3_pct" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="78%" android:textColor="#FF5CE1FF" android:textSize="11sp" android:textStyle="bold" android:includeFontPadding="false" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/p_slot3_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="1dp" android:max="100" android:progress="78" android:progressDrawable="@drawable/widget_progress_cyan" />
+            <TextView android:id="@+id/p_slot3_reset" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp" android:ellipsize="end" android:maxLines="1" android:text="重置 5天" android:textColor="#FFAAB8CD" android:textSize="9sp" android:includeFontPadding="false" />
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="3dp"
+                android:orientation="horizontal">
+                <TextView android:id="@+id/p_slot4_label" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:ellipsize="end" android:maxLines="1" android:text="Gemini 5h" android:textColor="#FFD5E0F0" android:textSize="11sp" android:includeFontPadding="false" />
+                <TextView android:id="@+id/p_slot4_pct" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="41%" android:textColor="#FFFFC857" android:textSize="11sp" android:textStyle="bold" android:includeFontPadding="false" />
+            </LinearLayout>
+            <ProgressBar android:id="@+id/p_slot4_bar" style="?android:attr/progressBarStyleHorizontal" android:layout_width="match_parent" android:layout_height="4dp" android:layout_marginTop="1dp" android:max="100" android:progress="41" android:progressDrawable="@drawable/widget_progress_cyan" />
+            <TextView android:id="@+id/p_slot4_reset" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="1dp" android:ellipsize="end" android:maxLines="1" android:text="重置 1小时" android:textColor="#FFAAB8CD" android:textSize="9sp" android:includeFontPadding="false" />
+        </LinearLayout>
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/widget_footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="示例预览"
+        android:textColor="#FFAAB8CD"
+        android:textSize="9sp"
+        android:includeFontPadding="false" />
+</LinearLayout>

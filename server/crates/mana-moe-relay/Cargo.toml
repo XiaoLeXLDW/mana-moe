@@ -1,0 +1,18 @@
+[package]
+name = "mana-moe-relay"
+version.workspace = true
+edition = "2024"
+
+[dependencies]
+mana-core = { path = "../mana-core" }
+serde_json.workspace = true
+chrono.workspace = true
+getrandom.workspace = true
+anyhow = "1"
+base64 = "0.22"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "json", "query"] }
+clap = { version = "4", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+subtle = "2"
+ring = "0.17"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time", "net", "sync"] }

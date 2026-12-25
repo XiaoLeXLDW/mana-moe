@@ -1,0 +1,2905 @@
+{
+  "utc_offset": 28800,
+  "cases": [
+    {
+      "name": "drop-low-zero",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590001,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 86,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 3,
+              "title": "额度下降提醒",
+              "message": "额度：90% → 86%",
+              "created_at": 1795590001
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 86.0,
+              "last": 86.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590002,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 20,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "额度：86% → 20%",
+              "created_at": 1795590002
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590002.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590003,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 19,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "额度：20% → 19%",
+              "created_at": 1795590003
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 19.0,
+              "last": 19.0,
+              "reset": 1795600000,
+              "last_at": 1795590003.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590004,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 18,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "额度：19% → 18%",
+              "created_at": 1795590004
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 18.0,
+              "last": 18.0,
+              "reset": 1795600000,
+              "last_at": 1795590004.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590005,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 4.5,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 5,
+              "title": "额度下降提醒",
+              "message": "额度：18% → 4%",
+              "created_at": 1795590005
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 4.5,
+              "last": 4.5,
+              "reset": 1795600000,
+              "last_at": 1795590005.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590006,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 0.2,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 5,
+              "title": "额度下降提醒",
+              "message": "额度：4% → 0%",
+              "created_at": 1795590006
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 0.2,
+              "last": 0.2,
+              "reset": 1795600000,
+              "last_at": 1795590006.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590007,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 0,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 5,
+              "title": "额度下降提醒",
+              "message": "额度：0% → 0%",
+              "created_at": 1795590007
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 0.0,
+              "last": 0.0,
+              "reset": 1795600000,
+              "last_at": 1795590007.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "below-baseline-jitter",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.96,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.96,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590001,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.5,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.5,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590002,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.58,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.58,
+              "reset": 1795600000,
+              "last_at": 1795590002.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590003,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.58,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.58,
+              "reset": 1795600000,
+              "last_at": 1795590003.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590004,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.58,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.58,
+              "reset": 1795600000,
+              "last_at": 1795590004.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590005,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.58,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.58,
+              "reset": 1795600000,
+              "last_at": 1795590005.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590006,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.58,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.58,
+              "reset": 1795600000,
+              "last_at": 1795590006.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590007,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.58,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.58,
+              "reset": 1795600000,
+              "last_at": 1795590007.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "same-baseline-jitter",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90.62,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.62,
+              "last": 90.62,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590001,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90.31,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.62,
+              "last": 90.31,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590002,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90.62,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.62,
+              "last": 90.62,
+              "reset": 1795600000,
+              "last_at": 1795590002.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590003,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90.62,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.62,
+              "last": 90.62,
+              "reset": 1795600000,
+              "last_at": 1795590003.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590004,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90.62,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.62,
+              "last": 90.62,
+              "reset": 1795600000,
+              "last_at": 1795590004.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590005,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90.62,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.62,
+              "last": 90.62,
+              "reset": 1795600000,
+              "last_at": 1795590005.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590006,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90.62,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.62,
+              "last": 90.62,
+              "reset": 1795600000,
+              "last_at": 1795590006.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590007,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90.62,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.62,
+              "last": 90.62,
+              "reset": 1795600000,
+              "last_at": 1795590007.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "recover-and-rollback",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 20,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590001,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": {
+                "start": 1795590001.0,
+                "last_tick": 1795590001.0,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590003,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590003.0,
+              "recovery": {
+                "start": 1795590001.0,
+                "last_tick": 1795590003.0,
+                "count": 2,
+                "value": 100.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590006,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "reset",
+              "priority": 3,
+              "title": "额度已恢复",
+              "message": "额度：20% → 100%",
+              "created_at": 1795590006
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590006.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590006.0,
+                "previous_baseline": 20.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590007,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 20,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590007.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590006.0,
+                "previous_baseline": 20.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": {
+                "start": 1795590007.0,
+                "last_tick": 1795590007.0,
+                "count": 1,
+                "value": 20.0
+              }
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590008,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 21,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590008.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590006.0,
+                "previous_baseline": 20.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": {
+                "start": 1795590007.0,
+                "last_tick": 1795590008.0,
+                "count": 2,
+                "value": 21.0
+              }
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590012,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 20,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "额度：100% → 20%",
+              "created_at": 1795590012
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590012.0,
+              "recovery": null,
+              "rollback_guard": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "transient-rollback",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 20,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590001,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": {
+                "start": 1795590001.0,
+                "last_tick": 1795590001.0,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590003,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590003.0,
+              "recovery": {
+                "start": 1795590001.0,
+                "last_tick": 1795590003.0,
+                "count": 2,
+                "value": 100.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590006,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "reset",
+              "priority": 3,
+              "title": "额度已恢复",
+              "message": "额度：20% → 100%",
+              "created_at": 1795590006
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590006.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590006.0,
+                "previous_baseline": 20.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590007,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 20,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590007.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590006.0,
+                "previous_baseline": 20.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": {
+                "start": 1795590007.0,
+                "last_tick": 1795590007.0,
+                "count": 1,
+                "value": 20.0
+              }
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590009,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590009.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590006.0,
+                "previous_baseline": 20.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590070,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 20,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "额度：100% → 20%",
+              "created_at": 1795590070
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590070.0,
+              "recovery": null,
+              "rollback_guard": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "near-full",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 97,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 97.0,
+              "last": 97.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590001,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 99,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 97.0,
+              "last": 97.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": {
+                "start": 1795590001.0,
+                "last_tick": 1795590001.0,
+                "count": 1,
+                "value": 99.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590003,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 97.0,
+              "last": 97.0,
+              "reset": 1795600000,
+              "last_at": 1795590003.0,
+              "recovery": {
+                "start": 1795590001.0,
+                "last_tick": 1795590003.0,
+                "count": 2,
+                "value": 100.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590006,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 99,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "reset",
+              "priority": 3,
+              "title": "额度已恢复",
+              "message": "额度：97% → 99%",
+              "created_at": 1795590006
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 99.0,
+              "last": 99.0,
+              "reset": 1795600000,
+              "last_at": 1795590006.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590006.0,
+                "previous_baseline": 97.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "restarted-streak",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 12,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 12.0,
+              "last": 12.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590001,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 12.0,
+              "last": 12.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": {
+                "start": 1795590001.0,
+                "last_tick": 1795590001.0,
+                "count": 1,
+                "value": 90.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590002,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 95,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 12.0,
+              "last": 12.0,
+              "reset": 1795600000,
+              "last_at": 1795590002.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590002.0,
+                "count": 1,
+                "value": 95.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590002,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 95,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 12.0,
+              "last": 12.0,
+              "reset": 1795600000,
+              "last_at": 1795590002.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590002.0,
+                "count": 1,
+                "value": 95.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590007,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 12.0,
+              "last": 12.0,
+              "reset": 1795600000,
+              "last_at": 1795590007.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590007.0,
+                "count": 2,
+                "value": 96.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590008,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 95,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "reset",
+              "priority": 3,
+              "title": "额度已恢复",
+              "message": "额度：12% → 95%",
+              "created_at": 1795590008
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 95.0,
+              "last": 95.0,
+              "reset": 1795600000,
+              "last_at": 1795590008.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590008.0,
+                "previous_baseline": 12.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "reset-times",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 80,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590180,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 80,
+              "resets_at": 1795600180
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600180,
+              "last_at": 1795590180.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590240,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 80,
+              "resets_at": 1795602000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "reset_time",
+              "priority": 3,
+              "title": "额度重置时间变化",
+              "message": "额度：11-25 17:49:40 → 11-25 18:20:00",
+              "created_at": 1795590240
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795602000,
+              "last_at": 1795590240.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590241,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 80,
+              "resets_at": 1795600180
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "reset_time",
+              "priority": 3,
+              "title": "额度重置时间变化",
+              "message": "额度：11-25 18:20:00 → 11-25 17:49:40",
+              "created_at": 1795590241
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600180,
+              "last_at": 1795590241.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "cycle",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 64.65,
+              "resets_at": 1795590010
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 64.65,
+              "last": 64.65,
+              "reset": 1795590010,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590020,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795608010
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 64.65,
+              "last": 64.65,
+              "reset": 1795590010,
+              "last_at": 1795590020.0,
+              "recovery": {
+                "start": 1795590020.0,
+                "last_tick": 1795590020.0,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          },
+          "interval": 2.5
+        }
+      ]
+    },
+    {
+      "name": "small-cycle-gain",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 64,
+              "resets_at": 1795590010
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 64.0,
+              "last": 64.0,
+              "reset": 1795590010,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590011,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 64.5,
+              "resets_at": 1795608010
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 64.0,
+              "last": 64.0,
+              "reset": 1795590010,
+              "last_at": 1795590011.0,
+              "recovery": {
+                "start": 1795590011.0,
+                "last_tick": 1795590011.0,
+                "count": 1,
+                "value": 64.5
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590013,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 64.5,
+              "resets_at": 1795608010
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 64.0,
+              "last": 64.0,
+              "reset": 1795590010,
+              "last_at": 1795590013.0,
+              "recovery": {
+                "start": 1795590011.0,
+                "last_tick": 1795590013.0,
+                "count": 2,
+                "value": 64.5
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590016,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 64.5,
+              "resets_at": 1795608010
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "reset",
+              "priority": 3,
+              "title": "额度已恢复",
+              "message": "额度：64% → 64%",
+              "created_at": 1795590016
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 64.5,
+              "last": 64.5,
+              "reset": 1795608010,
+              "last_at": 1795590016.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590016.0,
+                "previous_baseline": 64.0,
+                "previous_reset": 1795590010
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "idle",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795608000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795608000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590060,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 96.96,
+              "resets_at": 1795609500
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 3,
+              "title": "额度下降提醒",
+              "message": "额度：100% → 97%",
+              "created_at": 1795590060
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 96.96,
+              "last": 96.96,
+              "reset": 1795609500,
+              "last_at": 1795590060.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "excluded",
+      "rules": {
+        "excluded_windows": [
+          "x:primary:300"
+        ]
+      },
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590001,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 80,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590002,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600000,
+              "last_at": 1795590002.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590002.0,
+                "count": 1,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590003,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600000,
+              "last_at": 1795590003.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590003.0,
+                "count": 2,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590004,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600000,
+              "last_at": 1795590004.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590004.0,
+                "count": 3,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590005,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600000,
+              "last_at": 1795590005.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590005.0,
+                "count": 4,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590006,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 80.0,
+              "last": 80.0,
+              "reset": 1795600000,
+              "last_at": 1795590006.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590006.0,
+                "count": 5,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590007,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590007.0,
+              "recovery": null,
+              "rollback_pending": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590007.0,
+                "previous_baseline": 80.0,
+                "previous_reset": 1795600000
+              }
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "muted",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590010,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 10,
+              "resets_at": 1795600000,
+              "muted": true
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 10.0,
+              "last": 10.0,
+              "reset": 1795600000,
+              "last_at": 1795590010.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590012,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 9,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "额度：10% → 9%",
+              "created_at": 1795590012
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 9.0,
+              "last": 9.0,
+              "reset": 1795600000,
+              "last_at": 1795590012.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "disabled",
+      "rules": {
+        "reset_notifications_enabled": false,
+        "reset_time_notifications_enabled": false
+      },
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590005,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 90,
+              "resets_at": 1795602000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795602000,
+              "last_at": 1795590005.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590006,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795602000,
+              "last_at": 1795590006.0,
+              "recovery": {
+                "start": 1795590006.0,
+                "last_tick": 1795590006.0,
+                "count": 1,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590009,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795602000,
+              "last_at": 1795590009.0,
+              "recovery": {
+                "start": 1795590006.0,
+                "last_tick": 1795590009.0,
+                "count": 2,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590013,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590013.0,
+              "recovery": null,
+              "rollback_pending": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590013.0,
+                "previous_baseline": 90.0,
+                "previous_reset": 1795602000
+              }
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "short-weekly",
+      "rules": {
+        "short_window_drop_step_percent": 10,
+        "short_window_low_drop_step_percent": 5
+      },
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "ag:5h",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "5h"
+            },
+            {
+              "id": "ag:7d",
+              "duration_minutes": 10080,
+              "remaining_percent": 100,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "7d"
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "ag:5h": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            },
+            "ag:7d": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590010,
+          "quotas": [
+            {
+              "id": "ag:5h",
+              "duration_minutes": 300,
+              "remaining_percent": 96,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "5h"
+            },
+            {
+              "id": "ag:7d",
+              "duration_minutes": 10080,
+              "remaining_percent": 96,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "7d"
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "antigravity",
+              "kind": "drop",
+              "priority": 3,
+              "title": "额度下降提醒",
+              "message": "7d：100% → 96%",
+              "created_at": 1795590010
+            }
+          ],
+          "state": {
+            "ag:5h": {
+              "baseline": 100.0,
+              "last": 96.0,
+              "reset": 1795600000,
+              "last_at": 1795590010.0,
+              "recovery": null,
+              "rollback_pending": null
+            },
+            "ag:7d": {
+              "baseline": 96.0,
+              "last": 96.0,
+              "reset": 1795600000,
+              "last_at": 1795590010.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590020,
+          "quotas": [
+            {
+              "id": "ag:5h",
+              "duration_minutes": 300,
+              "remaining_percent": 90,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "5h"
+            },
+            {
+              "id": "ag:7d",
+              "duration_minutes": 10080,
+              "remaining_percent": 95,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "7d"
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "antigravity",
+              "kind": "drop",
+              "priority": 3,
+              "title": "额度下降提醒",
+              "message": "5h：100% → 90%",
+              "created_at": 1795590020
+            }
+          ],
+          "state": {
+            "ag:5h": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795600000,
+              "last_at": 1795590020.0,
+              "recovery": null,
+              "rollback_pending": null
+            },
+            "ag:7d": {
+              "baseline": 96.0,
+              "last": 95.0,
+              "reset": 1795600000,
+              "last_at": 1795590020.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590030,
+          "quotas": [
+            {
+              "id": "ag:5h",
+              "duration_minutes": 300,
+              "remaining_percent": 20,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "5h"
+            },
+            {
+              "id": "ag:7d",
+              "duration_minutes": 10080,
+              "remaining_percent": 20,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "7d"
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "antigravity",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "5h：90% → 20%",
+              "created_at": 1795590030
+            },
+            {
+              "provider": "antigravity",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "7d：96% → 20%",
+              "created_at": 1795590030
+            }
+          ],
+          "state": {
+            "ag:5h": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590030.0,
+              "recovery": null,
+              "rollback_pending": null
+            },
+            "ag:7d": {
+              "baseline": 20.0,
+              "last": 20.0,
+              "reset": 1795600000,
+              "last_at": 1795590030.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590040,
+          "quotas": [
+            {
+              "id": "ag:5h",
+              "duration_minutes": 300,
+              "remaining_percent": 18,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "5h"
+            },
+            {
+              "id": "ag:7d",
+              "duration_minutes": 10080,
+              "remaining_percent": 19,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "7d"
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "antigravity",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "7d：20% → 19%",
+              "created_at": 1795590040
+            }
+          ],
+          "state": {
+            "ag:5h": {
+              "baseline": 20.0,
+              "last": 18.0,
+              "reset": 1795600000,
+              "last_at": 1795590040.0,
+              "recovery": null,
+              "rollback_pending": null
+            },
+            "ag:7d": {
+              "baseline": 19.0,
+              "last": 19.0,
+              "reset": 1795600000,
+              "last_at": 1795590040.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590050,
+          "quotas": [
+            {
+              "id": "ag:5h",
+              "duration_minutes": 300,
+              "remaining_percent": 15,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "5h"
+            },
+            {
+              "id": "ag:7d",
+              "duration_minutes": 10080,
+              "remaining_percent": 19,
+              "resets_at": 1795600000,
+              "provider": "antigravity",
+              "label": "7d"
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "antigravity",
+              "kind": "drop",
+              "priority": 4,
+              "title": "额度下降提醒",
+              "message": "5h：20% → 15%",
+              "created_at": 1795590050
+            }
+          ],
+          "state": {
+            "ag:5h": {
+              "baseline": 15.0,
+              "last": 15.0,
+              "reset": 1795600000,
+              "last_at": 1795590050.0,
+              "recovery": null,
+              "rollback_pending": null
+            },
+            "ag:7d": {
+              "baseline": 19.0,
+              "last": 19.0,
+              "reset": 1795600000,
+              "last_at": 1795590050.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "configured-refill",
+      "rules": {
+        "reset_min_increase_percent": 1,
+        "recovery_min_samples": 2,
+        "recovery_min_seconds": 1
+      },
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 50,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 50.0,
+              "last": 50.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          },
+          "interval": 30
+        },
+        {
+          "now": 1795590002,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 51,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 50.0,
+              "last": 50.0,
+              "reset": 1795600000,
+              "last_at": 1795590002.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590002.0,
+                "count": 1,
+                "value": 51.0
+              }
+            }
+          },
+          "interval": 2.5
+        },
+        {
+          "now": 1795590003,
+          "quotas": [
+            {
+              "id": "codex:x:primary:300",
+              "duration_minutes": 300,
+              "remaining_percent": 51,
+              "resets_at": 1795600000
+            }
+          ],
+          "credits": null,
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "reset",
+              "priority": 3,
+              "title": "额度已恢复",
+              "message": "额度：50% → 51%",
+              "created_at": 1795590003
+            }
+          ],
+          "state": {
+            "codex:x:primary:300": {
+              "baseline": 51.0,
+              "last": 51.0,
+              "reset": 1795600000,
+              "last_at": 1795590003.0,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590003.0,
+                "previous_baseline": 50.0,
+                "previous_reset": 1795600000
+              },
+              "rollback_pending": null
+            }
+          },
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "credit-stages",
+      "rules": {},
+      "steps": [
+        {
+          "now": 1795590000,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [],
+          "state": {},
+          "interval": 30
+        },
+        {
+          "now": 1795593600,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "credit_expiry",
+              "priority": 3,
+              "title": "重置券即将到期",
+              "message": "Codex 重置券将在 72 小时内到期",
+              "created_at": 1795593600
+            }
+          ],
+          "state": {},
+          "interval": 30
+        },
+        {
+          "now": 1795597200,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [],
+          "state": {},
+          "interval": 30
+        },
+        {
+          "now": 1795766400,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "credit_expiry",
+              "priority": 4,
+              "title": "重置券即将到期",
+              "message": "Codex 重置券将在 24 小时内到期",
+              "created_at": 1795766400
+            }
+          ],
+          "state": {},
+          "interval": 30
+        },
+        {
+          "now": 1795831200,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "credit_expiry",
+              "priority": 4,
+              "title": "重置券即将到期",
+              "message": "Codex 重置券将在 6 小时内到期",
+              "created_at": 1795831200
+            }
+          ],
+          "state": {},
+          "interval": 30
+        },
+        {
+          "now": 1795849200,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [
+            {
+              "provider": "codex",
+              "kind": "credit_expiry",
+              "priority": 4,
+              "title": "重置券即将到期",
+              "message": "Codex 重置券将在 1 小时内到期",
+              "created_at": 1795849200
+            }
+          ],
+          "state": {},
+          "interval": 30
+        },
+        {
+          "now": 1795849200,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [],
+          "state": {},
+          "interval": 30
+        },
+        {
+          "now": 1795852800,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [],
+          "state": {},
+          "interval": 30
+        }
+      ]
+    },
+    {
+      "name": "credit-disabled",
+      "rules": {
+        "credit_expiry_notifications_enabled": false
+      },
+      "steps": [
+        {
+          "now": 1795593600,
+          "quotas": [],
+          "credits": {
+            "status": "ok",
+            "available_count": 2,
+            "unknown_expiry_count": 1,
+            "items": [
+              {
+                "id": "cred_b3cc0475bb78a502",
+                "expires_at": 1795852800,
+                "label": "Codex 重置券"
+              },
+              {
+                "id": "cred_0ca2597d9ddeeb1d",
+                "expires_at": null,
+                "label": "Codex 重置券"
+              }
+            ]
+          },
+          "events": [],
+          "state": {},
+          "interval": 30
+        }
+      ]
+    }
+  ]
+}

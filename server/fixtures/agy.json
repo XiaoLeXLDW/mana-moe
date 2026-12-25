@@ -1,0 +1,2056 @@
+{
+  "payloads": [
+    {
+      "input": null,
+      "clean": null,
+      "summary": "Mana: quota unavailable",
+      "error": "Expected an object"
+    },
+    {
+      "input": [],
+      "clean": null,
+      "summary": "Mana: quota unavailable",
+      "error": "Expected an object"
+    },
+    {
+      "input": {},
+      "clean": null,
+      "summary": "Mana: quota unavailable",
+      "error": "Expected Antigravity statusLine or manual calibration"
+    },
+    {
+      "input": {
+        "product": "other"
+      },
+      "clean": null,
+      "summary": "Mana: quota unavailable",
+      "error": "Expected Antigravity statusLine or manual calibration"
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": []
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {}
+      },
+      "summary": "Mana: quota unavailable",
+      "error": "StatusLine quota must be an object"
+    },
+    {
+      "input": {
+        "source": "manual"
+      },
+      "clean": null,
+      "summary": "Mana: quota unavailable",
+      "error": "Manual calibration requires buckets"
+    },
+    {
+      "input": {
+        "source": "manual",
+        "plan_tier": "Pro",
+        "ai_credits_remaining": 42.0,
+        "buckets": [
+          {
+            "bucket_id": "gemini-5h",
+            "label": "Gemini 5h",
+            "group": "Gemini",
+            "duration_minutes": 300,
+            "remaining_percent": 78,
+            "resets_at": 1795600000
+          }
+        ]
+      },
+      "clean": null,
+      "summary": "Mana: quota unavailable",
+      "normalized": [
+        [
+          {
+            "id": "antigravity:gemini-5h",
+            "provider": "antigravity",
+            "group": "Gemini",
+            "label": "Gemini 5h",
+            "window_label": "5 小时额度",
+            "duration_minutes": 300,
+            "remaining_percent": 78.0,
+            "resets_at": 1795600000,
+            "reset_status": "scheduled",
+            "source": "manual",
+            "observed_at": 1795590000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          }
+        ],
+        {
+          "status": "ok",
+          "remaining_amount": 42.0,
+          "plan_tier": "Pro",
+          "use_g1_credits": false,
+          "observed_at": 1795590000
+        }
+      ]
+    },
+    {
+      "input": {
+        "source": "manual",
+        "plan_tier": "Pro",
+        "ai_credits_remaining": 42.0,
+        "buckets": [
+          {
+            "bucket_id": "gemini-5h",
+            "label": "Gemini 5h",
+            "group": "Gemini",
+            "duration_minutes": 300,
+            "remaining_percent": -1,
+            "resets_at": 1795600000
+          }
+        ]
+      },
+      "clean": null,
+      "summary": "Mana: quota unavailable",
+      "error": "Quota percentage out of range"
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": {}
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {}
+      },
+      "summary": "Mana: quota unavailable",
+      "normalized": [
+        [],
+        {
+          "status": "unknown",
+          "remaining_amount": null,
+          "plan_tier": "unknown",
+          "use_g1_credits": false,
+          "observed_at": 1795590000
+        }
+      ]
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": {
+          "bad": 1
+        }
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {}
+      },
+      "summary": "Mana: quota unavailable",
+      "error": "Invalid quota bucket"
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": {
+          "invalid@": {
+            "remaining_percent": 23
+          }
+        }
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {}
+      },
+      "summary": "Mana: quota unavailable",
+      "error": "Invalid quota bucket"
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": {
+          "00000000-0000-0000-0000-000000000000": {
+            "remaining_amount": 10
+          }
+        }
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {
+          "00000000-0000-0000-0000-000000000000": {
+            "remaining_amount": 10
+          }
+        }
+      },
+      "summary": "Mana: 00000000-0000-0000-0000-000000000000 10",
+      "error": "Invalid quota bucket"
+    },
+    {
+      "input": {
+        "product": "Antigravity CLI",
+        "plan_tier": "Ultra",
+        "transcript_path": "omitted",
+        "quota": {
+          "gemini-5h": {
+            "remaining_fraction": 0.78,
+            "email": "omitted",
+            "label": "Sample"
+          }
+        },
+        "ai_credits_remaining": 55,
+        "use_g1_credits": true
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {
+          "gemini-5h": {
+            "remaining_fraction": 0.78,
+            "label": "Sample"
+          }
+        },
+        "plan_tier": "Ultra",
+        "ai_credits_remaining": 55,
+        "use_g1_credits": true
+      },
+      "summary": "Mana: gemini-5h 78%",
+      "error": "Expected Antigravity statusLine or manual calibration"
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": {
+          "inactive": {
+            "disabled": true,
+            "remaining_fraction": 0.1
+          },
+          "gemini-5h": {
+            "remaining_fraction": 0.5,
+            "reset_in_seconds": 120
+          }
+        }
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {
+          "inactive": {
+            "remaining_fraction": 0.1,
+            "disabled": true
+          },
+          "gemini-5h": {
+            "remaining_fraction": 0.5,
+            "reset_in_seconds": 120
+          }
+        }
+      },
+      "summary": "Mana: gemini-5h 50%",
+      "normalized": [
+        [
+          {
+            "id": "antigravity:gemini-5h",
+            "provider": "antigravity",
+            "group": "Gemini",
+            "label": "Gemini · 5 小时额度",
+            "window_label": "5 小时额度",
+            "duration_minutes": 300,
+            "remaining_percent": 50.0,
+            "resets_at": 1795590120,
+            "reset_status": "scheduled",
+            "source": "antigravity_statusline",
+            "observed_at": 1795590000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          }
+        ],
+        {
+          "status": "unknown",
+          "remaining_amount": null,
+          "plan_tier": "unknown",
+          "use_g1_credits": false,
+          "observed_at": 1795590000
+        }
+      ]
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": {
+          "claude_7d": {
+            "remaining_fraction": "0.12835",
+            "label": "token: dummy",
+            "reset_time": "2027-03-01T00:30:00.123+08:00"
+          },
+          "3p-weekly": {
+            "remaining_amount": 1,
+            "limit_amount": 4,
+            "reset_time": "2027-01-01"
+          },
+          "GPT (demo)/x": {
+            "remaining_percent": 2.675,
+            "reset_time": "2027-02-01T03:04:05Z"
+          },
+          "AI credits": {
+            "remaining_amount": 1234567.4
+          }
+        }
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {
+          "claude_7d": {
+            "reset_time": "2027-03-01T00:30:00.123+08:00",
+            "label": "token: dummy"
+          },
+          "3p-weekly": {
+            "remaining_amount": 1,
+            "limit_amount": 4,
+            "reset_time": "2027-01-01"
+          },
+          "GPT (demo)/x": {
+            "reset_time": "2027-02-01T03:04:05Z"
+          },
+          "AI credits": {
+            "remaining_amount": 1234567.4
+          }
+        }
+      },
+      "summary": "Mana: 3p-weekly 1 | AI credits 1.23457e+06",
+      "normalized": [
+        [
+          {
+            "id": "antigravity:claude_7d",
+            "provider": "antigravity",
+            "group": "Claude",
+            "label": "Claude · 每周额度",
+            "window_label": "每周额度",
+            "duration_minutes": 10080,
+            "remaining_percent": 12.83,
+            "resets_at": 1803832200,
+            "reset_status": "scheduled",
+            "source": "antigravity_statusline",
+            "observed_at": 1795590000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          },
+          {
+            "id": "antigravity:3p-weekly",
+            "provider": "antigravity",
+            "group": "第三方模型",
+            "label": "第三方模型 · 每周额度",
+            "window_label": "每周额度",
+            "duration_minutes": 10080,
+            "remaining_percent": 25.0,
+            "resets_at": 1798761600,
+            "reset_status": "scheduled",
+            "source": "antigravity_statusline",
+            "observed_at": 1795590000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          },
+          {
+            "id": "antigravity:GPT-demo-x",
+            "provider": "antigravity",
+            "group": "GPT",
+            "label": "GPT (demo)/x",
+            "window_label": "额度",
+            "duration_minutes": null,
+            "remaining_percent": 2.67,
+            "resets_at": 1801451045,
+            "reset_status": "scheduled",
+            "source": "antigravity_statusline",
+            "observed_at": 1795590000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          }
+        ],
+        {
+          "status": "ok",
+          "remaining_amount": 1234567.4,
+          "plan_tier": "unknown",
+          "use_g1_credits": false,
+          "observed_at": 1795590000
+        }
+      ]
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": {
+          "credit": {
+            "remaining_amount": 1.234e-05
+          },
+          "partner-25m": {
+            "remaining_amount": 1.2345678,
+            "total_amount": 10,
+            "group": "Group"
+          },
+          "ignored": {
+            "disabled": true,
+            "remaining_amount": 3
+          },
+          "tie": {
+            "remaining_fraction": 0.125
+          },
+          "fourth": {
+            "remaining_amount": 0.02
+          }
+        },
+        "plan_tier": "password",
+        "use_g1_credits": "true"
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {
+          "credit": {
+            "remaining_amount": 1.234e-05
+          },
+          "partner-25m": {
+            "remaining_amount": 1.2345678,
+            "total_amount": 10,
+            "group": "Group"
+          },
+          "ignored": {
+            "remaining_amount": 3,
+            "disabled": true
+          },
+          "tie": {
+            "remaining_fraction": 0.125
+          },
+          "fourth": {
+            "remaining_amount": 0.02
+          }
+        },
+        "plan_tier": "password"
+      },
+      "summary": "Mana: credit 1.234e-05 | partner-25m 1.23457 | tie 12%",
+      "normalized": [
+        [
+          {
+            "id": "antigravity:partner-25m",
+            "provider": "antigravity",
+            "group": "Group",
+            "label": "Group · 25 分钟额度",
+            "window_label": "25 分钟额度",
+            "duration_minutes": 25,
+            "remaining_percent": 12.35,
+            "resets_at": null,
+            "reset_status": "unknown",
+            "source": "antigravity_statusline",
+            "observed_at": 1795590000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          },
+          {
+            "id": "antigravity:tie",
+            "provider": "antigravity",
+            "group": "Gemini",
+            "label": "tie",
+            "window_label": "额度",
+            "duration_minutes": null,
+            "remaining_percent": 12.5,
+            "resets_at": null,
+            "reset_status": "unknown",
+            "source": "antigravity_statusline",
+            "observed_at": 1795590000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          }
+        ],
+        {
+          "status": "ok",
+          "remaining_amount": 1.234e-05,
+          "plan_tier": "unknown",
+          "use_g1_credits": false,
+          "observed_at": 1795590000
+        }
+      ]
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "quota": {
+          "usage": {
+            "remaining_fraction": true,
+            "remaining_amount": false,
+            "disabled": "no",
+            "reset_time": "invalid",
+            "display_name": "bad@",
+            "label": "safe"
+          }
+        }
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {
+          "usage": {
+            "label": "safe"
+          }
+        }
+      },
+      "summary": "Mana: quota unavailable",
+      "normalized": [
+        [],
+        {
+          "status": "unknown",
+          "remaining_amount": null,
+          "plan_tier": "unknown",
+          "use_g1_credits": false,
+          "observed_at": 1795590000
+        }
+      ]
+    },
+    {
+      "input": {
+        "product": "antigravity",
+        "plan_tier": "AAAAAAAAAAAAAAAAAAAAAAAAA",
+        "remaining_amount": "15.5",
+        "quota": {
+          "3p-5h": {
+            "remaining_amount": 1,
+            "total_amount": 3,
+            "display_name": "A\u0000B",
+            "group": "secret"
+          }
+        }
+      },
+      "clean": {
+        "product": "antigravity",
+        "quota": {
+          "3p-5h": {
+            "remaining_amount": 1,
+            "total_amount": 3,
+            "group": "secret"
+          }
+        },
+        "plan_tier": "AAAAAAAAAAAAAAAAAAAAAAAAA"
+      },
+      "summary": "Mana: 3p-5h 1",
+      "normalized": [
+        [
+          {
+            "id": "antigravity:3p-5h",
+            "provider": "antigravity",
+            "group": "第三方模型",
+            "label": "AB",
+            "window_label": "5 小时额度",
+            "duration_minutes": 300,
+            "remaining_percent": 33.33,
+            "resets_at": null,
+            "reset_status": "unknown",
+            "source": "antigravity_statusline",
+            "observed_at": 1795590000,
+            "stale": false,
+            "muted": false,
+            "pinned": true
+          }
+        ],
+        {
+          "status": "ok",
+          "remaining_amount": 15.5,
+          "plan_tier": "unknown",
+          "use_g1_credits": false,
+          "observed_at": 1795590000
+        }
+      ]
+    }
+  ],
+  "sequences": [
+    [
+      {
+        "now": 1795590000,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 0.5,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 50.0,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590000,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590000
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 50.0,
+              "last": 50.0,
+              "reset": 1795950000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590001.75,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 50.0,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590001,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590001
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 50.0,
+              "last": 50.0,
+              "reset": 1795950000,
+              "last_at": 1795590001.75,
+              "recovery": {
+                "start": 1795590001.75,
+                "last_tick": 1795590001.75,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590091,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 50.0,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590091,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590091
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 50.0,
+              "last": 50.0,
+              "reset": 1795950000,
+              "last_at": 1795590091.0,
+              "recovery": {
+                "start": 1795590001.75,
+                "last_tick": 1795590091.0,
+                "count": 2,
+                "value": 100.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590091.75,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [
+          {
+            "provider": "antigravity",
+            "kind": "reset",
+            "priority": 3,
+            "title": "额度已恢复",
+            "message": "Gemini · 每周额度：50% → 100%",
+            "created_at": 1795590091
+          }
+        ],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 100.0,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590091,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590091
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795950000,
+              "last_at": 1795590091.75,
+              "recovery": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590091.75,
+                "previous_baseline": 50.0,
+                "previous_reset": 1795950000
+              },
+              "rollback_pending": null
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "now": 1795590000,
+        "input": {
+          "source": "manual",
+          "plan_tier": "Pro",
+          "ai_credits_remaining": 42.0,
+          "buckets": [
+            {
+              "bucket_id": "gemini-5h",
+              "label": "Gemini 5h",
+              "group": "Gemini",
+              "duration_minutes": 300,
+              "remaining_percent": 90,
+              "resets_at": 1795600000
+            }
+          ]
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 90.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590000,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "Pro",
+            "use_g1_credits": false,
+            "observed_at": 1795590000
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795600000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590001,
+        "input": {
+          "source": "manual",
+          "plan_tier": "Pro",
+          "ai_credits_remaining": 42.0,
+          "buckets": [
+            {
+              "bucket_id": "gemini-5h",
+              "label": "Gemini 5h",
+              "group": "Gemini",
+              "duration_minutes": 300,
+              "remaining_percent": 85,
+              "resets_at": 1795600000
+            }
+          ]
+        },
+        "events": [
+          {
+            "provider": "antigravity",
+            "kind": "drop",
+            "priority": 3,
+            "title": "额度下降提醒",
+            "message": "Gemini 5h：90% → 85%",
+            "created_at": 1795590001
+          }
+        ],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 85.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590001,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "Pro",
+            "use_g1_credits": false,
+            "observed_at": 1795590001
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 85.0,
+              "last": 85.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590002,
+        "input": {
+          "source": "manual",
+          "plan_tier": "Pro",
+          "ai_credits_remaining": 42.0,
+          "buckets": [
+            {
+              "bucket_id": "gemini-5h",
+              "label": "Gemini 5h",
+              "group": "Gemini",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ]
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 100.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590002,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "Pro",
+            "use_g1_credits": false,
+            "observed_at": 1795590002
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 85.0,
+              "last": 85.0,
+              "reset": 1795600000,
+              "last_at": 1795590002.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590002.0,
+                "count": 1,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590004,
+        "input": {
+          "source": "manual",
+          "plan_tier": "Pro",
+          "ai_credits_remaining": 42.0,
+          "buckets": [
+            {
+              "bucket_id": "gemini-5h",
+              "label": "Gemini 5h",
+              "group": "Gemini",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ]
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 100.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590004,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "Pro",
+            "use_g1_credits": false,
+            "observed_at": 1795590004
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 85.0,
+              "last": 85.0,
+              "reset": 1795600000,
+              "last_at": 1795590004.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590002.0,
+                "count": 1,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590007,
+        "input": {
+          "source": "manual",
+          "plan_tier": "Pro",
+          "ai_credits_remaining": 42.0,
+          "buckets": [
+            {
+              "bucket_id": "gemini-5h",
+              "label": "Gemini 5h",
+              "group": "Gemini",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ]
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 100.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590007,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "Pro",
+            "use_g1_credits": false,
+            "observed_at": 1795590007
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 85.0,
+              "last": 85.0,
+              "reset": 1795600000,
+              "last_at": 1795590007.0,
+              "recovery": {
+                "start": 1795590002.0,
+                "last_tick": 1795590002.0,
+                "count": 1,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590100,
+        "input": {
+          "source": "manual",
+          "plan_tier": "Pro",
+          "ai_credits_remaining": 42.0,
+          "buckets": [
+            {
+              "bucket_id": "gemini-5h",
+              "label": "Gemini 5h",
+              "group": "Gemini",
+              "duration_minutes": 300,
+              "remaining_percent": 100,
+              "resets_at": 1795600000
+            }
+          ]
+        },
+        "events": [
+          {
+            "provider": "antigravity",
+            "kind": "reset",
+            "priority": 3,
+            "title": "额度已恢复",
+            "message": "Gemini 5h：85% → 100%",
+            "created_at": 1795590100
+          }
+        ],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 100.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590100,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "Pro",
+            "use_g1_credits": false,
+            "observed_at": 1795590100
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1795600000,
+              "last_at": 1795590100.0,
+              "recovery": null,
+              "rollback_pending": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590100.0,
+                "previous_baseline": 85.0,
+                "previous_reset": 1795600000
+              }
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "now": 1795590000,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 0.8254,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.54,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590000,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590000
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.54,
+              "last": 82.54,
+              "reset": 1795950000,
+              "last_at": 1795590000.0,
+              "recovery": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590120,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.54,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590120,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590120
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.54,
+              "last": 82.54,
+              "reset": 1795950000,
+              "last_at": 1795590120.0,
+              "recovery": {
+                "start": 1795590120.0,
+                "last_tick": 1795590120.0,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590121,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.54,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590121,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590121
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.54,
+              "last": 82.54,
+              "reset": 1795950000,
+              "last_at": 1795590121.0,
+              "recovery": {
+                "start": 1795590120.0,
+                "last_tick": 1795590120.0,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590122,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.54,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590122,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590122
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.54,
+              "last": 82.54,
+              "reset": 1795950000,
+              "last_at": 1795590122.0,
+              "recovery": {
+                "start": 1795590120.0,
+                "last_tick": 1795590120.0,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590124,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.54,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590124,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590124
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.54,
+              "last": 82.54,
+              "reset": 1795950000,
+              "last_at": 1795590124.0,
+              "recovery": {
+                "start": 1795590120.0,
+                "last_tick": 1795590120.0,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590126,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.54,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590126,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590126
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.54,
+              "last": 82.54,
+              "reset": 1795950000,
+              "last_at": 1795590126.0,
+              "recovery": {
+                "start": 1795590120.0,
+                "last_tick": 1795590120.0,
+                "count": 1,
+                "value": 100.0
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590240,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 0.8283,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.54,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590240,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590240
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.54,
+              "last": 82.83,
+              "reset": 1795950000,
+              "last_at": 1795590240.0,
+              "recovery": null,
+              "rollback_pending": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590360,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1796194800
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.54,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590360,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590360
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.54,
+              "last": 82.83,
+              "reset": 1795950000,
+              "last_at": 1795590360.0,
+              "recovery": {
+                "start": 1795590360.0,
+                "last_tick": 1795590360.0,
+                "count": 1,
+                "value": 100.0
+              },
+              "rollback_pending": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590480,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 1,
+              "reset_time": 1796194800
+            }
+          }
+        },
+        "events": [
+          {
+            "provider": "antigravity",
+            "kind": "reset",
+            "priority": 3,
+            "title": "额度已恢复",
+            "message": "Gemini · 每周额度：83% → 100%",
+            "created_at": 1795590480
+          }
+        ],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 100.0,
+              "resets_at": 1796194800,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590480,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590480
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1796194800,
+              "last_at": 1795590480.0,
+              "recovery": null,
+              "rollback_pending": null,
+              "rollback_guard": {
+                "confirmed_at": 1795590480.0,
+                "previous_baseline": 82.54,
+                "previous_reset": 1795950000
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590540,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 0.8283,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 100.0,
+              "resets_at": 1796194800,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590540,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590540
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 100.0,
+              "last": 100.0,
+              "reset": 1796194800,
+              "last_at": 1795590540.0,
+              "recovery": null,
+              "rollback_pending": {
+                "start": 1795590540.0,
+                "last_tick": 1795590540.0,
+                "count": 1,
+                "value": 82.83
+              },
+              "rollback_guard": {
+                "confirmed_at": 1795590480.0,
+                "previous_baseline": 82.54,
+                "previous_reset": 1795950000
+              }
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590655,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 0.8283,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [
+          {
+            "provider": "antigravity",
+            "kind": "drop",
+            "priority": 3,
+            "title": "额度下降提醒",
+            "message": "Gemini · 每周额度：100% → 83%",
+            "created_at": 1795590655
+          }
+        ],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 82.83,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590655,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590655
+          },
+          "rule_state": {
+            "antigravity:gemini-weekly": {
+              "baseline": 82.83,
+              "last": 82.83,
+              "reset": 1795950000,
+              "last_at": 1795590655.0,
+              "recovery": null,
+              "rollback_pending": null,
+              "rollback_guard": null
+            }
+          }
+        }
+      }
+    ],
+    [
+      {
+        "now": 1795590000,
+        "input": {
+          "product": "antigravity",
+          "quota": {}
+        },
+        "events": [],
+        "state": {
+          "quotas": [],
+          "credits": {
+            "status": "unknown",
+            "remaining_amount": null,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": null
+          },
+          "rule_state": {}
+        }
+      },
+      {
+        "now": 1795590001,
+        "input": {
+          "source": "manual",
+          "plan_tier": "Pro",
+          "ai_credits_remaining": 42.0,
+          "buckets": [
+            {
+              "bucket_id": "gemini-5h",
+              "label": "Gemini 5h",
+              "group": "Gemini",
+              "duration_minutes": 300,
+              "remaining_percent": 70,
+              "resets_at": 1795600000
+            }
+          ]
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 70.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590001,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "Pro",
+            "use_g1_credits": false,
+            "observed_at": 1795590001
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 70.0,
+              "last": 70.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590002,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "gemini-weekly": {
+              "remaining_fraction": 0.9,
+              "reset_time": 1795950000
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 70.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590001,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            },
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 90.0,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590002,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590002
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 70.0,
+              "last": 70.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null
+            },
+            "antigravity:gemini-weekly": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795950000,
+              "last_at": 1795590002.0,
+              "recovery": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590003,
+        "input": {
+          "product": "antigravity",
+          "quota": {}
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 70.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590001,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            },
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 90.0,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590002,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 42.0,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590002
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 70.0,
+              "last": 70.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null
+            },
+            "antigravity:gemini-weekly": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795950000,
+              "last_at": 1795590002.0,
+              "recovery": null
+            }
+          }
+        }
+      },
+      {
+        "now": 1795590004,
+        "input": {
+          "product": "antigravity",
+          "quota": {
+            "credits": {
+              "remaining_amount": 55
+            }
+          }
+        },
+        "events": [],
+        "state": {
+          "quotas": [
+            {
+              "id": "antigravity:gemini-5h",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini 5h",
+              "window_label": "5 小时额度",
+              "duration_minutes": 300,
+              "remaining_percent": 70.0,
+              "resets_at": 1795600000,
+              "reset_status": "scheduled",
+              "source": "manual",
+              "observed_at": 1795590001,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            },
+            {
+              "id": "antigravity:gemini-weekly",
+              "provider": "antigravity",
+              "group": "Gemini",
+              "label": "Gemini · 每周额度",
+              "window_label": "每周额度",
+              "duration_minutes": 10080,
+              "remaining_percent": 90.0,
+              "resets_at": 1795950000,
+              "reset_status": "scheduled",
+              "source": "antigravity_statusline",
+              "observed_at": 1795590002,
+              "stale": false,
+              "muted": false,
+              "pinned": true
+            }
+          ],
+          "credits": {
+            "status": "ok",
+            "remaining_amount": 55.0,
+            "plan_tier": "unknown",
+            "use_g1_credits": false,
+            "observed_at": 1795590004
+          },
+          "rule_state": {
+            "antigravity:gemini-5h": {
+              "baseline": 70.0,
+              "last": 70.0,
+              "reset": 1795600000,
+              "last_at": 1795590001.0,
+              "recovery": null
+            },
+            "antigravity:gemini-weekly": {
+              "baseline": 90.0,
+              "last": 90.0,
+              "reset": 1795950000,
+              "last_at": 1795590002.0,
+              "recovery": null
+            }
+          }
+        }
+      }
+    ]
+  ]
+}

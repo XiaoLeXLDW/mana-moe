@@ -1,0 +1,1358 @@
+{
+  "defaults": {
+    "server": {
+      "host": "0.0.0.0",
+      "port": 18745,
+      "token": ""
+    },
+    "ntfy": {
+      "mode": "off",
+      "server_url": "https://ntfy.sh",
+      "topic": "",
+      "token": "",
+      "fallback_timeout_seconds": 180
+    },
+    "codex": {
+      "executable": "codex",
+      "poll_interval_seconds": 30,
+      "timeout_seconds": 15
+    },
+    "antigravity": {
+      "stale_after_seconds": 1800,
+      "background_poll_enabled": true,
+      "background_poll_interval_seconds": 120
+    },
+    "rules": {
+      "quota_drop_step_percent": 3,
+      "low_quota_threshold_percent": 20,
+      "low_quota_drop_step_percent": 1,
+      "short_window_drop_step_percent": 10,
+      "short_window_low_drop_step_percent": 5,
+      "reset_notifications_enabled": true,
+      "reset_time_notifications_enabled": true,
+      "credit_expiry_notifications_enabled": true,
+      "radar_notifications_enabled": true,
+      "excluded_windows": [
+        "codex_bengalfox:primary:300"
+      ],
+      "quiet_hours": {
+        "enabled": false,
+        "start": "01:00",
+        "end": "08:00"
+      }
+    },
+    "radar_notifications": {
+      "enabled": true,
+      "poll_interval_seconds": 900
+    }
+  },
+  "config": {
+    "ntfy": {
+      "topic": "demo"
+    },
+    "rules": {
+      "recovery_min_samples": 4,
+      "quiet_hours": {
+        "start": "22:00",
+        "end": "07:00",
+        "private": true
+      }
+    }
+  },
+  "cases": [
+    {
+      "patch": {},
+      "expected": {
+        "ntfy": {
+          "topic": "demo"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true
+          }
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": [],
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": null,
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "other": 1
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "ntfy": null
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": []
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "token": "omitted"
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "mode": "other"
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "mode": "fallback"
+        },
+        "rules": {
+          "low_quota_threshold_percent": 15
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo",
+          "mode": "fallback"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true
+          },
+          "low_quota_threshold_percent": 15
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "fallback",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 15,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "rules": {
+          "recovery_min_samples": 3
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "reset_notifications_enabled": 1
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quiet_hours": {
+            "enabled": false,
+            "start": "23:59",
+            "end": "00:00"
+          }
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "23:59",
+            "end": "00:00",
+            "private": true,
+            "enabled": false
+          }
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "23:59",
+            "end": "00:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "rules": {
+          "quiet_hours": {
+            "enabled": true
+          }
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true,
+            "enabled": true
+          }
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": true,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "rules": {
+          "quiet_hours": {
+            "enabled": "yes"
+          }
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quiet_hours": {
+            "secret": "omitted"
+          }
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quiet_hours": {
+            "start": "24:00"
+          }
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quiet_hours": {
+            "end": "09:60"
+          }
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quiet_hours": {
+            "start": "1:00"
+          }
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [
+            "codex_bengalfox:primary:300"
+          ],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "01:00",
+            "end": "08:00"
+          }
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "01:00",
+            "end": "08:00",
+            "private": true,
+            "enabled": false
+          },
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [
+            "codex_bengalfox:primary:300"
+          ]
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [
+            "codex_bengalfox:primary:300"
+          ],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "01:00",
+            "end": "08:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "fallback_timeout_seconds": 0
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "fallback_timeout_seconds": 1
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo",
+          "fallback_timeout_seconds": 1
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true
+          }
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 1
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "fallback_timeout_seconds": 86400
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo",
+          "fallback_timeout_seconds": 86400
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true
+          }
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 86400
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "fallback_timeout_seconds": 86401
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "fallback_timeout_seconds": true
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "ntfy": {
+          "fallback_timeout_seconds": 3.0
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quota_drop_step_percent": 0
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true
+          },
+          "quota_drop_step_percent": 0
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 0,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "rules": {
+          "quota_drop_step_percent": 0.5
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true
+          },
+          "quota_drop_step_percent": 0.5
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 0.5,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "rules": {
+          "quota_drop_step_percent": 100
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true
+          },
+          "quota_drop_step_percent": 100
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 100,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "rules": {
+          "quota_drop_step_percent": -1
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quota_drop_step_percent": 101
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quota_drop_step_percent": true
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "quota_drop_step_percent": "4"
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "excluded_windows": [
+            "codex:window_1-2"
+          ]
+        }
+      },
+      "expected": {
+        "ntfy": {
+          "topic": "demo"
+        },
+        "rules": {
+          "recovery_min_samples": 4,
+          "quiet_hours": {
+            "start": "22:00",
+            "end": "07:00",
+            "private": true
+          },
+          "excluded_windows": [
+            "codex:window_1-2"
+          ]
+        }
+      },
+      "public": {
+        "ntfy": {
+          "mode": "off",
+          "topic_configured": true,
+          "fallback_timeout_seconds": 180
+        },
+        "rules": {
+          "quota_drop_step_percent": 3,
+          "low_quota_threshold_percent": 20,
+          "low_quota_drop_step_percent": 1,
+          "short_window_drop_step_percent": 10,
+          "short_window_low_drop_step_percent": 5,
+          "reset_notifications_enabled": true,
+          "reset_time_notifications_enabled": true,
+          "credit_expiry_notifications_enabled": true,
+          "radar_notifications_enabled": true,
+          "excluded_windows": [
+            "codex:window_1-2"
+          ],
+          "quiet_hours": {
+            "enabled": false,
+            "start": "22:00",
+            "end": "07:00"
+          }
+        }
+      }
+    },
+    {
+      "patch": {
+        "rules": {
+          "excluded_windows": "a"
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "excluded_windows": [
+            1
+          ]
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "excluded_windows": [
+            "a.b"
+          ]
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "excluded_windows": [
+            ""
+          ]
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "excluded_windows": [
+            "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+          ]
+        }
+      },
+      "expected": null,
+      "public": null
+    },
+    {
+      "patch": {
+        "rules": {
+          "excluded_windows": [
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a",
+            "a"
+          ]
+        }
+      },
+      "expected": null,
+      "public": null
+    }
+  ]
+}

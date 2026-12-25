@@ -1,0 +1,30 @@
+name: 问题反馈
+description: 配对、额度、通知或中继异常
+title: "[Bug] "
+body:
+  - type: textarea
+    id: environment
+    attributes:
+      label: 版本与环境
+      description: 填写相关组件版本、系统版本和连接方式。额度问题请注明 Codex 或 agy 版本。
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 复现步骤、预期与实际结果
+      description: 从哪个入口操作？哪一步出现异常？是否每次都能复现？
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 脱敏证据
+      description: 仅贴必要的错误信息或截图。请勿上传配置文件、二维码、配对链接、令牌、真实地址或账号信息。
+  - type: checkboxes
+    id: redaction
+    attributes:
+      label: 提交检查
+      options:
+        - label: 我已移除敏感信息，并查阅常见问题。
+          required: true

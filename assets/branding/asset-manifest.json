@@ -1,0 +1,58 @@
+{
+  "app": "Mana Moe",
+  "edition": "V2-18dp",
+  "bg_color_sampled": "#1A2228",
+  "bg_sample_xy_432": [
+    216,
+    216
+  ],
+  "background": {
+    "canvas_dp": 108,
+    "axis": "top-to-bottom",
+    "stops_dp": [
+      18,
+      90
+    ],
+    "colors_srgb": [
+      "#2C363F",
+      "#090E12"
+    ],
+    "outside": "clamp"
+  },
+  "artwork": {
+    "illustration": "assets/branding/mana-moe-icon-source.png",
+    "vector": "assets/branding/main.svg",
+    "transparent_source": "assets/branding/foreground-source.png",
+    "main_master_px": 2048,
+    "badge_source": "assets/branding/personal-mascot-logo-1024.png",
+    "layout": "assets/branding/launcher-layout.json"
+  },
+  "assets": {
+    "assets\\branding\\main.svg": "00a897e5141e321ad29ca64f37aa1e7af4b21174a52a2e03727052072fb7086a",
+    "assets\\branding\\foreground-source.png": "0754e10ffc947e7cb6385eca46455667d548a9ec70a56793b57c313b808f5d82",
+    "assets\\branding\\personal-mascot-logo-1024.png": "8087144bf66c1cea8a03ba3791f83cd5d557121af1e96a99b5c00f62da7c08ab",
+    "assets\\branding\\launcher-layout.json": "286d2d95d2babad73f603f4e3f083a0ed0401ce8741bcf382c18a47713cb172e",
+    "scripts\\branding\\generate-launcher.py": "929857430da68830bacdfd46c0e2ccf78c16cb262530ff68eb1f1e52470d9e7e",
+    "scripts\\branding\\render_layout.py": "2ea411e4989586d4411fad58fc373e6f9ffb7fd51b6a88df8a604ac711c220ed",
+    "android\\app\\src\\main\\res\\mipmap-anydpi-v26\\ic_launcher.xml": "ada31da9e23f4520f3753e71ca23799a107431473daa3774b6cecac26847260c",
+    "android\\app\\src\\main\\res\\mipmap-anydpi-v26\\ic_launcher_round.xml": "ada31da9e23f4520f3753e71ca23799a107431473daa3774b6cecac26847260c",
+    "android\\app\\src\\main\\res\\drawable\\ic_launcher_background.xml": "ef0739d6851725d4e6406171353258a37bb295b63f0a013a3ae552372e2d7be4",
+    "android\\app\\src\\main\\res\\drawable\\ic_launcher_foreground.xml": "5f5b1e48b2a7e5b8d47af258e33288efee6a0db0c0e1a453e03337e9ef769ce8",
+    "android\\app\\src\\main\\res\\drawable\\ic_launcher_monochrome.xml": "29839ca6c23771e3f48a457e134962251bc39e6082c1ac525d23e65f3eb2df19",
+    "assets\\branding\\foreground.png": "0489c40b19eeaffc6f1bd1519e8cb3a764a00c2d4450b5f996eb6342b1c2723d",
+    "android\\app\\src\\main\\res\\drawable-nodpi\\launcher_foreground_image.png": "0489c40b19eeaffc6f1bd1519e8cb3a764a00c2d4450b5f996eb6342b1c2723d",
+    "android\\app\\src\\main\\res\\drawable-nodpi\\launcher_background_image.png": "98b14943d03d3245ada407d71588870df114462d82e3f8b35ac895d1978c65e2",
+    "assets\\branding\\mana-moe-icon-source.png": "cb6c47bc5564529d348254a8df99e926eb9698e798f521f5778a1cc3aba1d933",
+    "android\\app\\src\\main\\res\\drawable-nodpi\\brand_app_icon.png": "144612850f1c36da52ab762f184cd57608442623ec6aafef8f318c4faedf9728",
+    "android\\app\\src\\main\\res\\mipmap-mdpi\\ic_launcher.png": "11bec88ad6afd85f8429b0e61a961e67a6c5ba58a2d77cfc9e1ab3fe48e7fe80",
+    "android\\app\\src\\main\\res\\mipmap-mdpi\\ic_launcher_round.png": "ba66a22edb65b06031772e737cfd257f0a3e5620ce8b136e29a415154e9ad371",
+    "android\\app\\src\\main\\res\\mipmap-hdpi\\ic_launcher.png": "25e932db39db69aca769ba0f81579fc65621bf954b639b5886ab8ef0d58e8e41",
+    "android\\app\\src\\main\\res\\mipmap-hdpi\\ic_launcher_round.png": "dce342e74479ac4ed2ea1b0aabb751b94210f19e508066dda04b751c8490d98a",
+    "android\\app\\src\\main\\res\\mipmap-xhdpi\\ic_launcher.png": "8b234670f72d5078b7e9e8bbf140659106fe237ff3ae49fe5d5eb2396e24d344",
+    "android\\app\\src\\main\\res\\mipmap-xhdpi\\ic_launcher_round.png": "5e2f63af3adb41701a0be9773a825f0bc862b18e5985e02fea417315fe22f287",
+    "android\\app\\src\\main\\res\\mipmap-xxhdpi\\ic_launcher.png": "ca9e445bbd2531159acc18d8e2aa1b248c845a0567ec361272060efe4b02f67f",
+    "android\\app\\src\\main\\res\\mipmap-xxhdpi\\ic_launcher_round.png": "ac5058d28d36b71e99b459b3428d494f834dc7ad2854a8d3bcd4864ab7f47e67",
+    "android\\app\\src\\main\\res\\mipmap-xxxhdpi\\ic_launcher.png": "5ca83249c4fbf7678792fa835ee9490bfc71c9156e9ca4178b8b828cd5e8b6f8",
+    "android\\app\\src\\main\\res\\mipmap-xxxhdpi\\ic_launcher_round.png": "eaa10368f31ee5bb604bd244db77146db6792c3218362d54128e24a8b7adfd36"
+  }
+}

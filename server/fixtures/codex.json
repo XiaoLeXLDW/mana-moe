@@ -1,0 +1,623 @@
+{
+  "now": 1795590000,
+  "cases": [
+    {
+      "input": null,
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": [],
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {
+        "result": null
+      },
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {
+        "result": []
+      },
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {},
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {
+        "rateLimits": {
+          "limitId": "codex",
+          "planType": "pro",
+          "primary": {
+            "usedPercent": 20,
+            "windowDurationMins": 300,
+            "resetsAt": 1795600000
+          },
+          "secondary": {
+            "usedPercent": 25.126,
+            "windowDurationMins": 10080
+          },
+          "credits": {
+            "hasCredits": true,
+            "unlimited": false,
+            "balance": "123.4510000000"
+          }
+        }
+      },
+      "quotas": [
+        {
+          "id": "codex:codex:primary:300",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 5 小时额度",
+          "window_label": "5 小时额度",
+          "duration_minutes": 300,
+          "remaining_percent": 80.0,
+          "resets_at": 1795600000,
+          "reset_status": "scheduled",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        },
+        {
+          "id": "codex:codex:secondary:10080",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 每周额度",
+          "window_label": "每周额度",
+          "duration_minutes": 10080,
+          "remaining_percent": 74.87,
+          "resets_at": null,
+          "reset_status": "unknown",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        }
+      ],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "ok",
+        "has_credits": true,
+        "unlimited": false,
+        "balance": 123.45,
+        "plan_type": "pro",
+        "observed_at": 1795590000
+      }
+    },
+    {
+      "input": {
+        "result": {
+          "rate_limits_by_limit_id": {
+            "z": {
+              "primary": {
+                "used_percent": "-50",
+                "window_duration_mins": 1440
+              },
+              "secondary": {
+                "used_percent": 400,
+                "resets_at": -1
+              }
+            },
+            "a": {
+              "primary": {
+                "used_percent": " 2.675 ",
+                "window_duration_mins": "120.4"
+              },
+              "plan_type": "abcabcabcabcabcabcabcabcabcabc",
+              "credits": {
+                "has_credits": true,
+                "balance": 2.675
+              }
+            },
+            "empty": null
+          }
+        }
+      },
+      "quotas": [
+        {
+          "id": "codex:z:primary:1440",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 1 天额度",
+          "window_label": "1 天额度",
+          "duration_minutes": 1440,
+          "remaining_percent": 100.0,
+          "resets_at": null,
+          "reset_status": "unknown",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        },
+        {
+          "id": "codex:z:secondary:0",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 额度",
+          "window_label": "额度",
+          "duration_minutes": null,
+          "remaining_percent": 0.0,
+          "resets_at": null,
+          "reset_status": "unknown",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        },
+        {
+          "id": "codex:a:primary:120",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 2 小时额度",
+          "window_label": "2 小时额度",
+          "duration_minutes": 120,
+          "remaining_percent": 97.33,
+          "resets_at": null,
+          "reset_status": "unknown",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        }
+      ],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "ok",
+        "has_credits": true,
+        "unlimited": false,
+        "balance": 2.67,
+        "plan_type": null,
+        "observed_at": 1795590000
+      }
+    },
+    {
+      "input": {
+        "rateLimitsByLimitId": {},
+        "rate_limits": {
+          "limitId": "00000000-0000-0000-0000-000000000000",
+          "primary": {
+            "usedPercent": 99.5,
+            "windowDurationMins": -10
+          },
+          "secondary": {
+            "usedPercent": 100,
+            "windowDurationMins": 45
+          }
+        }
+      },
+      "quotas": [
+        {
+          "id": "codex:codex:primary:0",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 额度",
+          "window_label": "额度",
+          "duration_minutes": null,
+          "remaining_percent": 0.5,
+          "resets_at": null,
+          "reset_status": "unknown",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        },
+        {
+          "id": "codex:codex:secondary:45",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 45 分钟额度",
+          "window_label": "45 分钟额度",
+          "duration_minutes": 45,
+          "remaining_percent": 0.0,
+          "resets_at": null,
+          "reset_status": "unknown",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        }
+      ],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {
+        "limitId": "xxxxxxxxxxxxxxxxxxxxxxxx",
+        "primary": {
+          "usedPercent": true
+        },
+        "secondary": {
+          "usedPercent": "NaN"
+        }
+      },
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {
+        "rateLimitsByLimitId": {
+          "xxxxxxxxxxxxxxxxxxxxxxxx": {
+            "primary": {
+              "usedPercent": "1_0"
+            }
+          },
+          "bad@": {
+            "secondary": {
+              "usedPercent": 10,
+              "resetsAt": "0.5"
+            }
+          }
+        }
+      },
+      "quotas": [
+        {
+          "id": "codex:codex:primary:0",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 额度",
+          "window_label": "额度",
+          "duration_minutes": null,
+          "remaining_percent": 90.0,
+          "resets_at": null,
+          "reset_status": "unknown",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        },
+        {
+          "id": "codex:codex:secondary:0",
+          "provider": "codex",
+          "group": "Codex",
+          "label": "Codex · 额度",
+          "window_label": "额度",
+          "duration_minutes": null,
+          "remaining_percent": 90.0,
+          "resets_at": 0,
+          "reset_status": "unknown",
+          "source": "codex_rpc",
+          "observed_at": 1795590000,
+          "stale": false,
+          "muted": false,
+          "pinned": true
+        }
+      ],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {
+        "rateLimits": {
+          "credits": {
+            "unlimited": true,
+            "balance": "inf"
+          }
+        },
+        "rateLimitsByLimitId": {
+          "beta": {
+            "credits": {
+              "balance": 12.34
+            }
+          }
+        }
+      },
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 0,
+        "items": []
+      },
+      "balance": {
+        "status": "ok",
+        "has_credits": false,
+        "unlimited": true,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": 1795590000
+      }
+    },
+    {
+      "input": {
+        "result": {
+          "rateLimitResetCredits": {
+            "availableCount": 6,
+            "credits": [
+              {
+                "id": "synthetic-A",
+                "expiresAt": 1795590002
+              },
+              {
+                "status": "spent"
+              },
+              {
+                "id": "synthetic-B",
+                "expires_at": "invalid"
+              },
+              {
+                "status": "available"
+              }
+            ]
+          }
+        }
+      },
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 6,
+        "unknown_expiry_count": 2,
+        "items": [
+          {
+            "id": "cred_b4698dbd327f6ffb",
+            "expires_at": 1795590002,
+            "label": "Codex 重置券"
+          },
+          {
+            "id": "cred_1daf0ef83212cb8f",
+            "expires_at": null,
+            "label": "Codex 重置券"
+          },
+          {
+            "id": "cred_1fa4a1a1a1ffdfa5",
+            "expires_at": null,
+            "label": "Codex 重置券"
+          }
+        ]
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {
+        "available_count": 0,
+        "items": [
+          {
+            "expires_at": 1795590000
+          },
+          {},
+          null,
+          {
+            "id": null
+          }
+        ]
+      },
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 0,
+        "unknown_expiry_count": 2,
+        "items": [
+          {
+            "id": "cred_596da61be7eb0ffc",
+            "expires_at": 1795590000,
+            "label": "Codex 重置券"
+          },
+          {
+            "id": "cred_0ca2597d9ddeeb1d",
+            "expires_at": null,
+            "label": "Codex 重置券"
+          },
+          {
+            "id": "cred_dc937b59892604f5",
+            "expires_at": null,
+            "label": "Codex 重置券"
+          }
+        ]
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": {
+        "availableCount": true,
+        "items": [
+          {
+            "id": 12,
+            "expiresAt": "5"
+          }
+        ]
+      },
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 1,
+        "unknown_expiry_count": 0,
+        "items": [
+          {
+            "id": "cred_6b51d431df5d7f14",
+            "expires_at": 5,
+            "label": "Codex 重置券"
+          }
+        ]
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    },
+    {
+      "input": [
+        null,
+        {
+          "id": "sample",
+          "expires_at": 0
+        },
+        {
+          "id": "测试",
+          "expiresAt": 1795590100
+        }
+      ],
+      "quotas": [],
+      "credits": {
+        "status": "ok",
+        "available_count": 2,
+        "unknown_expiry_count": 1,
+        "items": [
+          {
+            "id": "cred_af2bdbe1aa9b6ec1",
+            "expires_at": null,
+            "label": "Codex 重置券"
+          },
+          {
+            "id": "cred_6aa8f49cc992dfd7",
+            "expires_at": 1795590100,
+            "label": "Codex 重置券"
+          }
+        ]
+      },
+      "balance": {
+        "status": "unavailable",
+        "has_credits": false,
+        "unlimited": false,
+        "balance": null,
+        "plan_type": null,
+        "observed_at": null
+      }
+    }
+  ]
+}
