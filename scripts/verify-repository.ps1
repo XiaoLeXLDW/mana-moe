@@ -13,7 +13,7 @@ $required = @(
     '.github/workflows/server.yml','.github/workflows/android.yml','.github/pull_request_template.md',
     '.github/ISSUE_TEMPLATE/bug_report.yml','.github/ISSUE_TEMPLATE/feature_request.yml',
     '.github/ISSUE_TEMPLATE/config.yml','scripts/verify-repository.ps1','scripts/package-server.ps1','scripts/package-relay.ps1',
-    'scripts/bootstrap-rust.ps1','scripts/env-rust.ps1','server/Cargo.toml','server/Cargo.lock',
+    'scripts/package-common.ps1','scripts/bootstrap-rust.ps1','scripts/env-rust.ps1','server/Cargo.toml','server/Cargo.lock',
     'server/rust-toolchain.toml','server/fixtures/README.md','server/fixtures/fcm-test-only.pem',
     'server/crates/mana-core/Cargo.toml','server/crates/mana-moe/Cargo.toml','server/crates/mana-moe-relay/Cargo.toml',
     'server/crates/mana-moe/mana-moe.ico','android/build.ps1','android/app/build.gradle.kts',
@@ -21,10 +21,34 @@ $required = @(
 )
 $protected = '(^|/)(dist|\.tools|\.local|\.signing|\.secrets|target|build|\.gradle|\.kotlin)/|^(daemon|bridge|relay|tests|brand)/|^scripts/dev/export_.*\.py$|^docs/.*_TASK\.md$|\.(apk|aab|zip|tar\.gz|jks|keystore|p12|pfx|key|pem|dpapi|pass|log)$|(^|/)(google-services\.json|local\.properties|\.env(?:\..*)?|[^/]*(?:firebase|service[-_]?account)[^/]*\.json)$'
 
+$runtimeFile = '(^|[\\/])(?:(?:relay-state|pending-relay-rotation)[^\\/]*\.(?:json(?:\.[^\\/]*|~)?|bak|old|tmp)|config\.json(?:\.[^\\/]+\.bak)?|\.mana-[^\\/]*\.tmp)$'
 $patterns = @{
     'local user path' = '(?i)(?<![A-Za-z0-9])[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]|(?<![A-Za-z0-9])[D-Z]:(?:\\|/(?!/))|(?<![A-Za-z0-9_])/(?:Users|home)/(?!(?:runner|ubuntu|user|example|alice|bob)\b)[A-Za-z0-9._-]+/'
     'credential' = '-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----(?!")|\b(?:gh[pousr]_[a-z0-9]{30,}|github_pat_[a-z0-9_]{40,}|AKIA[A-Z0-9]{16}|AIza[\w-]{35}|sk-[\w-]{20,}|eyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{10,})|Bearer\s+[\w.+/=-]{20,}|(?:token|password|api[_-]?key|client_secret|private_key)["'']?\s*[:=]\s*["''](?!fixture_token_1234567890?")[\w.+/=-]{20,}|"type"\s*:\s*"service_account"'
     'email' = '[\w.+%-]+@(?!(?:users\.noreply\.github\.com|example\.(?:invalid|org|net|com))\b)[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b'
+}
+
+# Decode JSON fields independently so nested objects, duplicate keys and embedded examples
+# are checked even when the enclosing file is not a JSON document.
+$jsonString = '"(?:[^"\\\x00-\x1f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"'
+$jsonField = [regex]::new("(?<key>$jsonString)\s*:\s*(?<value>$jsonString)")
+function Test-JsonCredential([string]$Text, [string]$Path) {
+    if ($Text -notmatch 'token|\\u') { return $false }
+    foreach ($field in $jsonField.Matches($Text)) {
+        $key = $field.Groups['key'].Value
+        if ($key -notmatch 'token"|\\u') { continue }
+        # A temporary prefix prevents ConvertFrom-Json from converting ISO-like tokens to DateTime.
+        $quoted = $field.Groups['value'].Value.Insert(1, '#')
+        $pair = ConvertFrom-Json -InputObject ('{"key":' + $key + ',"value":' + $quoted + '}')
+        if ($pair.key -notmatch '(?:^|[._-])token$|^(?:bearer|ntfy|fcm|access|refresh)Token$') { continue }
+        $value = $pair.value.Substring(1)
+        if ($value -cnotmatch '^[\x21-\x7e]{16,256}\z') { continue }
+        if ($value -cin @('<PC_ACCESS_TOKEN>', 'fixture_token_123456789', 'fixture_token_1234567890')) { continue }
+        if ($Path -ceq 'server/crates/mana-moe/src/http/tests.rs' -and
+            $value -cin @('ntfy-private-token', 'relay-private-token')) { continue }
+        return $true
+    }
+    return $false
 }
 
 # Build dynamic runtime host/path patterns without storing any machine-specific values in source control.
@@ -40,7 +64,9 @@ foreach ($hostVal in @($env:COMPUTERNAME, [Environment]::MachineName)) {
     if ([string]::IsNullOrWhiteSpace($hostVal)) { continue }
     $h = $hostVal.Trim()
     if ($h.Length -lt 3 -or $h -match '^(?i)(?:fv-az|runner|localhost|ubuntu|windows)') { continue }
-    $dynamicPatterns.Add([regex]::Escape($h))
+    $escaped = [regex]::Escape($h)
+    $dynamicPatterns.Add('(?:\\\\|://(?:[^/\s@]+@)?|(?<![\w-])(?:host(?:name)?|computer_?name|machine_?name)["'']?\s*[:=]\s*["'']?)' +
+        $escaped + '(?=[:/\\?#\s"'',}\]]|$)')
 }
 $dynamicRegex = if ($dynamicPatterns.Count) {
     [regex]::new(($dynamicPatterns | Select-Object -Unique) -join '|', [Text.RegularExpressions.RegexOptions]::IgnoreCase)
@@ -96,7 +122,7 @@ if (-not $SkipGitIndex) {
                 if ($oid -ne '974a25b4dd1bbfb63f7c4c6a12de6beec15cc0cb') { $issues.Add('Unexpected test key') }
                 continue
             }
-            if ($path -match $protected) { $issues.Add("Protected path: $path") }
+            if ($path -match $protected -or $path -match $runtimeFile) { $issues.Add("Protected path: $path") }
             if ($dynamicRegex -and $dynamicRegex.IsMatch($path)) { $issues.Add("runtime host/path in $path") }
             foreach ($rx in $localDenyRegexes) {
                 if ($rx.IsMatch($path)) { $issues.Add("local denylist match in $path"); break }
@@ -122,7 +148,8 @@ if (-not $SkipGitIndex) {
             if ($path -match '\.(jar|ico|png|webp|jpe?g)$') { continue }
             $body = $utf8.GetString($bytes)
             foreach ($kind in $patterns.Keys) {
-                if ($path -match $patterns[$kind] -or $body -match $patterns[$kind]) { $issues.Add("$kind in $path") }
+                if ($path -match $patterns[$kind] -or $body -match $patterns[$kind] -or
+                    ($kind -eq 'credential' -and (Test-JsonCredential $body $path))) { $issues.Add("$kind in $path") }
             }
             if ($dynamicRegex -and $dynamicRegex.IsMatch($body)) { $issues.Add("runtime host/path in $path") }
             foreach ($rx in $localDenyRegexes) {
@@ -157,6 +184,9 @@ if ($ArtifactPaths.Count) {
     $binaryPathRx = [regex]::new('(?i)[A-Za-z]:[\\/]+(?:Users|Documents and Settings)[\\/]+[A-Za-z0-9._-]+|[D-Z]:\\[A-Za-z0-9._-]{3,}')
 
     function Test-ArtifactBlob([string]$Label, [byte[]]$Blob) {
+        if ($Label -match '\.json$' -and (Test-JsonCredential $utf8.GetString($Blob) $Label)) {
+            $issues.Add("credential in $Label")
+        }
         foreach ($view in @($latin1.GetString($Blob), [Text.Encoding]::Unicode.GetString($Blob))) {
             if ($binaryPathRx.IsMatch($view)) {
                 $issues.Add("binary local path leak in $Label")
@@ -182,10 +212,12 @@ if ($ArtifactPaths.Count) {
         }
         $resolved = (Resolve-Path -LiteralPath $artifact).Path
         $leaf = [IO.Path]::GetFileName($resolved)
+        if ($leaf -match $runtimeFile) { $issues.Add("Protected path: $leaf") }
         if ($leaf -match '\.(zip|apk|jar)$') {
             $zip = [IO.Compression.ZipFile]::OpenRead($resolved)
             try {
                 foreach ($entry in $zip.Entries) {
+                    if ($entry.FullName -match $runtimeFile) { $issues.Add("Protected path: $leaf!$($entry.FullName)") }
                     if ($entry.Length -le 0) { continue }
                     $ms = [IO.MemoryStream]::new()
                     try {

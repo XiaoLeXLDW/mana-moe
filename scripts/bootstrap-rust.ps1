@@ -13,12 +13,28 @@ $rustup = "$env:CARGO_HOME\bin\rustup.exe"
 if (!(Test-Path $rustup)) {
     $init = "$manaTools\rustup-init.exe"
     $url = 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-gnu/rustup-init.exe'
-    if (!(Test-Path $init)) {
-        curl.exe -fSL --retry 3 $url -o $init
-        if ($LASTEXITCODE) { throw 'rustup download failed' }
-    }
     $expected = curl.exe -fsSL --retry 3 "$url.sha256"
-    if ($LASTEXITCODE -or (Get-FileHash $init).Hash -ne ($expected -split ' ')[0]) { throw 'rustup checksum mismatch' }
+    if ($LASTEXITCODE -or $expected -isnot [string] -or $expected -notmatch '^([0-9a-f]{64})(?:\s|$)') {
+        throw 'Cannot obtain rustup checksum'
+    }
+    $digest = $Matches[1]
+    if (![IO.File]::Exists($init) -or (Get-FileHash -LiteralPath $init -Algorithm SHA256).Hash -ne $digest) {
+        $temp = "$init.$([guid]::NewGuid().ToString('N')).part"
+        try {
+            curl.exe -fSL --retry 3 $url -o $temp
+            if ($LASTEXITCODE) { throw 'rustup download failed' }
+            if ((Get-FileHash -LiteralPath $temp -Algorithm SHA256).Hash -ne $digest) {
+                throw 'rustup checksum mismatch'
+            }
+            if ([IO.File]::Exists($init)) {
+                [IO.File]::Replace($temp, $init, [NullString]::Value)
+            } else {
+                [IO.File]::Move($temp, $init)
+            }
+        } finally {
+            [IO.File]::Delete($temp)
+        }
+    }
     # Hosted Windows runners already have a separate system Rust installation.
     $previousCheck = $env:RUSTUP_INIT_SKIP_PATH_CHECK
     try {
