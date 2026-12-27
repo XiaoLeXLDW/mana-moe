@@ -7,25 +7,427 @@ fn directory() -> PathBuf {
 }
 
 #[test]
-fn python_protocol_and_saved_state() {
-    let trace: Value = serde_json::from_str(include_str!("../../../fixtures/relay.json")).unwrap();
+fn empty_baseline_survives_restart_and_dispatches_first_reminder() {
     let mut state = State::new(json!({}), true);
-    for step in trace["steps"].as_array().unwrap() {
-        let path = step["path"].as_str().unwrap();
-        let now = step["now"].as_i64().unwrap();
-        if step["body"].is_null() {
-            assert_eq!(
-                state.get(path, 1749999999, 2, now).unwrap(),
-                step["reply"],
-                "{path}"
-            );
-        } else {
-            let reply = state.post(path, &step["body"], now).unwrap();
-            assert_eq!(reply.body, step["reply"], "{path}");
-            let ids: Vec<_> = reply.events.iter().map(|e| &e["event_id"]).collect();
-            assert_eq!(json!(ids), step["dispatch"]);
+    let empty = json!({"snapshot":{"recent_events":[]}});
+    assert!(
+        state
+            .post("relay/push", &empty, 1)
+            .unwrap()
+            .events
+            .is_empty()
+    );
+    let mut state = State::new(state.persisted(), true);
+    let first = json!({"event_id":"first","created_at":2,"title":"额度"});
+    let push = json!({"snapshot":{"recent_events":[first]}});
+    assert_eq!(state.post("relay/push", &push, 2).unwrap().events, [first]);
+}
+
+#[tokio::test]
+async fn nine_events_survive_batch_limit_restart_and_missing_snapshot() {
+    let dir = directory();
+    let file = dir.join("relay-state.json");
+    let open = || Arc::new(Relay::open(&dir, "fixture", Fcm::load(&dir.join("absent"))).unwrap());
+    atomic_json(&file, &json!({"fcm_pushed_event_ids":["legacy"]})).unwrap();
+    let mut events: Vec<_> = (0..9)
+        .rev()
+        .map(|i| json!({"event_id":i.to_string(),"created_at":i,"title":"提醒"}))
+        .collect();
+    events.push(events[0].clone());
+    let body = json!({"snapshot":{"recent_events":events}});
+    open()
+        .post("relay/push".into(), body.clone(), 10)
+        .await
+        .unwrap();
+    let saved = read_json(&file).unwrap();
+    assert_eq!(
+        saved["fcm_pending_events"].as_array().map(Vec::len),
+        Some(4)
+    );
+    assert_eq!(
+        saved["fcm_pushed_event_ids"],
+        json!(["legacy", "0", "1", "2", "3", "4"])
+    );
+    let reply = open()
+        .post("relay/push".into(), json!({}), 11)
+        .await
+        .unwrap();
+    assert_eq!(
+        reply["fcm_status"]["failed_event_ids"],
+        json!(["0", "1", "2", "3", "4"])
+    );
+    let reply = open().post("relay/push".into(), body, 12).await.unwrap();
+    assert_eq!(
+        reply["fcm_status"]["failed_event_ids"],
+        json!(["5", "6", "7", "8"])
+    );
+    let saved = read_json(&file).unwrap();
+    assert_eq!(saved["fcm_pending_events"], json!([]));
+    assert_eq!(saved["fcm_failed_event_ids"], json!([]));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn independent_acks_replay_commands_and_failures_until_confirmed() {
+    let mut state = State::new(
+        json!({
+            "pending_commands":[{"type":"settings_patch","payload":{},"queued_at":1}],
+            "fcm_failed_event_ids":["a","b"]
+        }),
+        false,
+    );
+    for _ in 0..2 {
+        state
+            .post("settings", &json!({"ntfy":{"mode":"off"}}), 1)
+            .unwrap();
+    }
+    let poll = json!({"ack_command_ids":[],"ack_failed_event_ids":[]});
+    let first = state.post("relay/push", &poll, 2).unwrap().body;
+    let commands = first["pending_commands"].as_array().unwrap();
+    assert_eq!(commands.len(), 3);
+    let ids: std::collections::HashSet<_> = commands
+        .iter()
+        .filter_map(|c| c["command_id"].as_str())
+        .filter(|id| !id.is_empty())
+        .collect();
+    assert_eq!(ids.len(), 3);
+    let mut state = State::new(state.persisted(), false);
+    assert_eq!(state.post("relay/push", &poll, 2).unwrap().body, first);
+    for invalid in [
+        json!({"ack_command_ids":null}),
+        json!({"ack_failed_event_ids":[1]}),
+    ] {
+        assert!(matches!(
+            state.post("relay/push", &invalid, 3),
+            Err(Error::Invalid)
+        ));
+    }
+    let ack = json!({"ack_command_ids":[commands[1]["command_id"],"unknown"],
+        "ack_failed_event_ids":["a","a"]});
+    for _ in 0..2 {
+        let next = state.post("relay/push", &ack, 3).unwrap().body;
+        assert_eq!(next["pending_commands"], json!([commands[0], commands[2]]));
+        assert_eq!(next["fcm_status"]["failed_event_ids"], json!(["b"]));
+    }
+    let mixed = state
+        .post("relay/push", &json!({"ack_failed_event_ids":[]}), 4)
+        .unwrap()
+        .body;
+    assert_eq!(mixed["pending_commands"].as_array().unwrap().len(), 2);
+    let legacy = state.post("relay/push", &json!({}), 5).unwrap().body;
+    assert_eq!(legacy["pending_commands"], json!([]));
+    assert_eq!(legacy["fcm_status"]["failed_event_ids"], json!(["b"]));
+    assert_eq!(
+        state.post("relay/push", &poll, 6).unwrap().body["fcm_status"]["failed_event_ids"],
+        json!([])
+    );
+}
+
+#[test]
+fn pc_online_ttl_follows_validated_interval_and_resets_for_legacy_pushes() {
+    let mut state = State::new(json!({}), false);
+    let push = json!({"snapshot":{},"sync_interval_secs":120});
+    state.post("relay/push", &push, 10).unwrap();
+    let mut state = State::new(state.persisted(), false);
+    assert_eq!(state.get("health", 0, 0, 370).unwrap()["pc_online"], true);
+    assert_eq!(
+        state.get("snapshot", 0, 0, 371).unwrap()["daemon"]["status"],
+        "pc_offline"
+    );
+    for invalid in [
+        json!(2),
+        json!(0),
+        json!(-1),
+        json!(4.5),
+        json!(86401),
+        json!(u64::MAX),
+        json!("5"),
+    ] {
+        let request = json!({"sync_interval_secs":invalid});
+        assert!(matches!(
+            state.post("relay/push", &request, 372),
+            Err(Error::Invalid)
+        ));
+    }
+    state
+        .post("relay/push", &json!({"sync_interval_secs":86400}), 400)
+        .unwrap();
+    assert_eq!(
+        state.get("health", 0, 0, 259600).unwrap()["pc_online"],
+        true
+    );
+    assert_eq!(
+        state.get("health", 0, 0, 259601).unwrap()["pc_online"],
+        false
+    );
+    state.post("relay/push", &json!({}), 500).unwrap();
+    assert_eq!(state.get("health", 0, 0, 590).unwrap()["pc_online"], true);
+    assert_eq!(state.get("health", 0, 0, 591).unwrap()["pc_online"], false);
+}
+
+#[test]
+fn live_state_bounds_preserve_unacked_commands_and_evict_inactive_clients() {
+    let mut state = State::new(json!({}), true);
+    for i in 0..150 {
+        let body =
+            json!({"client_id":format!("client-{i}"), "fcm_token":format!("fixture_token_{i:08}")});
+        state.post("client/heartbeat", &body, i).unwrap();
+        state.post("fcm/register", &body, i).unwrap();
+    }
+    assert_eq!(
+        state.data["client_heartbeats"].as_object().unwrap().len(),
+        128
+    );
+    assert_eq!(state.data["fcm_tokens"].as_object().unwrap().len(), 64);
+    assert!(state.data["fcm_tokens"].get("client-0").is_none());
+    assert_eq!(state.data["client_heartbeats"]["client-149"], 149);
+    let poll = json!({"ack_command_ids":[]});
+    let r = state.post("relay/push", &poll, 86_600).unwrap().body;
+    assert_eq!(r["client_heartbeats"], json!({}));
+    assert_eq!(r["fcm_status"]["devices"], 64);
+    let r = state.post("relay/push", &poll, 91 * 86_400).unwrap().body;
+    assert_eq!(r["fcm_status"]["devices"], 0);
+    for i in 0..50 {
+        state.post("settings", &json!({}), i).unwrap();
+    }
+    let before = state.persisted();
+    assert!(
+        state
+            .post("settings", &json!({"ntfy":{"mode":"off"}}), 51)
+            .is_err()
+    );
+    assert_eq!(state.data, before);
+    let r = state.post("relay/push", &poll, 52).unwrap().body;
+    assert_eq!(r["pending_commands"].as_array().unwrap().len(), 50);
+    assert_eq!(r["pending_commands"][0]["queued_at"], 0);
+}
+
+#[test]
+fn full_fallback_queue_never_discards_unconfirmed_failures() {
+    let failed: Vec<_> = (0..50).map(|i| i.to_string()).collect();
+    let mut state = State::new(
+        json!({"fcm_failed_event_ids":failed,"fcm_baseline_initialized":true}),
+        true,
+    );
+    let snapshot = json!({"recent_events":[{"event_id":"new","title":"new","created_at":2}]});
+    let poll = json!({"ack_failed_event_ids":[],"snapshot":snapshot});
+    assert!(
+        state
+            .post("relay/push", &poll, 2)
+            .unwrap()
+            .events
+            .is_empty()
+    );
+    assert!(matches!(
+        state.post("test-push", &json!({"channel":"fcm"}), 2),
+        Err(Error::QueueFull)
+    ));
+    assert_eq!(state.data["fcm_failed_event_ids"], json!(failed));
+    let reply = state
+        .post("relay/push", &json!({"ack_failed_event_ids":["1"]}), 3)
+        .unwrap();
+    assert_eq!(
+        reply.events,
+        snapshot["recent_events"].as_array().unwrap().clone()
+    );
+}
+
+#[tokio::test]
+async fn saturated_pending_queue_makes_progress_without_accepting_or_draining_new_data() {
+    let dir = directory();
+    let file = dir.join("relay-state.json");
+    let events: Vec<_> = (0..200)
+        .map(|i| json!({"event_id":i.to_string(),"title":"event","created_at":i}))
+        .collect();
+    atomic_json(
+        &file,
+        &json!({"fcm_baseline_initialized":true,"fcm_pending_events":events,
+        "pending_commands":[{"type":"settings_patch","command_id":"existing","payload":{}}]}),
+    )
+    .unwrap();
+    let relay = Arc::new(Relay::open(&dir, "fixture", Fcm::load(&dir.join("absent"))).unwrap());
+    let request =
+        json!({"snapshot":{"recent_events":[{"event_id":"new","title":"new","created_at":200}]}});
+    assert!(matches!(
+        relay
+            .clone()
+            .post("relay/push".into(), request.clone(), 201)
+            .await,
+        Err(Error::QueueFull)
+    ));
+    let saved = read_json(&file).unwrap();
+    assert_eq!(saved["fcm_pending_events"].as_array().unwrap().len(), 195);
+    assert_eq!(saved["pending_commands"][0]["command_id"], "existing");
+    let retry = relay.post("relay/push".into(), request, 202).await.unwrap();
+    assert_eq!(
+        retry["fcm_status"]["failed_event_ids"],
+        json!(["0", "1", "2", "3", "4"])
+    );
+    assert_eq!(retry["pending_commands"][0]["command_id"], "existing");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn test_channels_use_unique_ids_and_queue_only_the_pc_leg() {
+    let mut state = State::new(json!({}), true);
+    state
+        .post("relay/push", &json!({"snapshot":{}}), 1)
+        .unwrap();
+    let mut ids = std::collections::HashSet::new();
+    for channel in ["event", "ntfy", "fcm", "both", "both"] {
+        let r = state
+            .post("test-push", &json!({"channel":channel}), 2)
+            .unwrap();
+        let id = r.body["event_id"].as_str().unwrap();
+        assert!(ids.insert(id.to_owned()));
+        let fcm = matches!(channel, "both" | "fcm");
+        let queued = matches!(channel, "both" | "ntfy");
+        assert_eq!(r.events.len(), usize::from(fcm));
+        assert_eq!(r.body["queued"], queued);
+        assert_eq!(r.body["ntfy_sent"], false);
+        let echo =
+            json!({"snapshot":{"recent_events":[{"event_id":id,"created_at":2,"title":"PC"}]}});
+        let reply = state.post("relay/push", &echo, 3).unwrap();
+        assert!(reply.events.is_empty());
+        assert_eq!(
+            reply.body["pending_commands"].as_array().unwrap().len(),
+            usize::from(queued)
+        );
+        if queued {
+            let cmd = &reply.body["pending_commands"][0];
+            assert_eq!(cmd["payload"], json!({"channel":channel,"event_id":id}));
+            assert_eq!(cmd["command_id"], r.body["command_id"]);
         }
     }
+    let mut disabled = State::new(json!({}), false);
+    let r = disabled
+        .post("test-push", &json!({"channel":"both"}), 2)
+        .unwrap();
+    assert!(r.events.is_empty());
+    assert_eq!(r.body["fcm_sent"], false);
+    assert_eq!(r.body["fcm_error"], "fcm_disabled");
+    assert_eq!(r.body["queued"], true);
+}
+
+#[test]
+fn calibration_counts_normalized_buckets_and_queues_only_valid_inputs() {
+    let mut state = State::new(json!({"snapshot":{"quotas":[{"id":"pc"}]}}), false);
+    for body in [
+        json!({}),
+        json!({"product":"antigravity","quota":[]}),
+        json!({"source":"manual","buckets":[{}]}),
+        json!({"source":"manual","buckets":[{"bucket_id":"a","remaining_percent":101}]}),
+    ] {
+        assert!(matches!(
+            state.post("antigravity/ingest", &body, 1),
+            Err(Error::Invalid)
+        ));
+    }
+    let input = json!({"product":"antigravity","quota":{
+        "gemini-5h":{"remaining_fraction":0.125,"reset_in_seconds":3600},
+        "disabled":{"disabled":true},"unknown":{}
+    }});
+    let result = state.post("antigravity/ingest", &input, 2).unwrap().body;
+    assert_eq!(result["updated_buckets"], 1);
+    assert_eq!(result["queued"], true);
+    let credits = json!({"product":"antigravity","quota":{},"ai_credits_remaining":15});
+    let r = state.post("antigravity/ingest", &credits, 3).unwrap().body;
+    assert_eq!(r["updated_buckets"], 0);
+    assert_eq!(r["queued"], true);
+    let empty = json!({"source":"manual","buckets":[{"bucket_id":"a"}]});
+    assert_eq!(
+        state.post("antigravity/ingest", &empty, 4).unwrap().body["queued"],
+        false
+    );
+    let snapshot = state.get("snapshot", 0, 0, 5).unwrap();
+    assert_eq!(snapshot["quotas"][0]["id"], "pc");
+    assert_eq!(snapshot["quotas"][1]["remaining_percent"], 12.5);
+    assert_eq!(snapshot["quotas"][1]["source"], "antigravity_statusline");
+    assert_eq!(
+        snapshot["credits"]["antigravity_ai_credits"]["remaining_amount"],
+        15.0
+    );
+    let reply = state.post("relay/push", &json!({}), 5).unwrap().body;
+    assert_eq!(reply["pending_commands"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        reply["pending_commands"][0]["command_id"],
+        result["command_id"]
+    );
+    assert_eq!(reply["pending_commands"][0]["payload"], input);
+}
+
+#[test]
+fn settings_patch_preserves_other_quiet_hours_fields() {
+    let mut state = State::new(json!({}), false);
+    state
+        .post(
+            "settings",
+            &json!({"rules":{"quiet_hours":{"start":"23:45","end":"07:30"}}}),
+            1,
+        )
+        .unwrap();
+    let patch = json!({"rules":{"quiet_hours":{"enabled":true}}});
+    let r = state.post("settings", &patch, 2).unwrap().body;
+    assert_eq!(
+        r["rules"]["quiet_hours"],
+        json!({"enabled":true,"start":"23:45","end":"07:30"})
+    );
+    let commands = state.post("relay/push", &json!({}), 3).unwrap().body;
+    assert_eq!(commands["pending_commands"][1]["payload"], patch);
+}
+
+// Bind generated IDs once, then require the same value throughout the trace.
+fn bind_ids(
+    expected: &mut Value,
+    actual: &Value,
+    ids: &mut std::collections::HashMap<String, Value>,
+) {
+    match expected {
+        Value::Object(map) => {
+            for (k, v) in map {
+                bind_ids(v, &actual[k], ids);
+            }
+        }
+        Value::Array(items) => {
+            for (index, v) in items.iter_mut().enumerate() {
+                bind_ids(v, &actual[index], ids);
+            }
+        }
+        Value::String(name) if name.starts_with('$') => {
+            assert!(actual.as_str().is_some_and(|id| !id.is_empty()));
+            *expected = ids
+                .entry(name.clone())
+                .or_insert_with(|| actual.clone())
+                .clone();
+        }
+        _ => {}
+    }
+}
+
+#[test]
+fn relay_protocol_and_saved_state() {
+    let mut trace: Value =
+        serde_json::from_str(include_str!("../../../fixtures/relay.json")).unwrap();
+    let mut generated = std::collections::HashMap::new();
+    let mut state = State::new(json!({}), true);
+    for step in trace["steps"].as_array_mut().unwrap() {
+        let path = step["path"].as_str().unwrap().to_owned();
+        let now = step["now"].as_i64().unwrap();
+        let body = if step["body"].is_null() {
+            state.get(&path, 1749999999, 2, now).unwrap()
+        } else {
+            let reply = state.post(&path, &step["body"], now).unwrap();
+            let ids: Vec<_> = reply.events.iter().map(|e| &e["event_id"]).collect();
+            assert_eq!(json!(ids), step["dispatch"]);
+            state
+                .finish_delivery(&reply.events, &fcm::Delivery::default())
+                .unwrap();
+            reply.body
+        };
+        bind_ids(&mut step["reply"], &body, &mut generated);
+        assert_eq!(body, step["reply"], "{path}");
+    }
+    bind_ids(&mut trace["saved"], &state.data, &mut generated);
     assert_eq!(state.persisted(), trace["saved"]);
     let dir = directory();
     let file = dir.join("relay-state.json");
@@ -40,7 +442,7 @@ fn python_protocol_and_saved_state() {
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-async fn serve(app: Router) -> (String, tokio::task::JoinHandle<()>) {
+pub(super) async fn serve(app: Router) -> (String, tokio::task::JoinHandle<()>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
@@ -306,6 +708,156 @@ async fn competing_rotations_recheck_the_bearer_under_lock() {
 }
 
 #[tokio::test]
+async fn concurrent_push_keeps_inflight_events_durable_and_delivers_nine_once() {
+    use std::time::Duration;
+    use tokio::{sync::Notify, time::timeout};
+    let gate = Arc::new(Notify::new());
+    let first = gate.clone();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let receive = move |Json(body): Json<Value>| async move {
+        let id = body["message"]["data"]["event_id"].as_str().unwrap();
+        tx.send(id.to_owned()).unwrap();
+        if id == "0" {
+            first.notified().await;
+        }
+        StatusCode::OK
+    };
+    let fake = Router::new()
+        .route(
+            "/token",
+            post(|| async { Json(json!({"access_token":"test"})) }),
+        )
+        .route("/v1/projects/test/messages:send", post(receive));
+    let (url, task) = serve(fake).await;
+    let dir = directory();
+    let file = dir.join("relay-state.json");
+    let open = || Arc::new(Relay::open(&dir, "fixture", Fcm::for_test(&url)).unwrap());
+    let relay = open();
+    relay
+        .clone()
+        .post(
+            "fcm/register".into(),
+            json!({"client_id":"a","fcm_token":"fixture_token_1234567890"}),
+            1,
+        )
+        .await
+        .unwrap();
+    relay
+        .clone()
+        .post(
+            "relay/push".into(),
+            json!({"snapshot":{"recent_events":[]}}),
+            2,
+        )
+        .await
+        .unwrap();
+    let events: Vec<_> = (0..9)
+        .map(|i| json!({"event_id":i.to_string(),"title":"test","created_at":i}))
+        .collect();
+    let push = json!({"snapshot":{"recent_events":events}});
+    relay
+        .clone()
+        .post("relay/push".into(), push.clone(), 10)
+        .await
+        .unwrap();
+    let limit = Duration::from_secs(10);
+    assert_eq!(timeout(limit, rx.recv()).await.unwrap().unwrap(), "0");
+    relay
+        .clone()
+        .post("relay/push".into(), push.clone(), 11)
+        .await
+        .unwrap();
+    let saved = read_json(&file).unwrap();
+    assert_eq!(saved["fcm_pending_events"], json!(events));
+    assert_eq!(saved["fcm_pushed_event_ids"], json!([]));
+    gate.notify_one();
+    drop(timeout(limit, relay.batch.lock()).await.unwrap());
+    let saved = read_json(&file).unwrap();
+    assert_eq!(saved["fcm_pending_events"], json!(&events[5..]));
+    let restarted = open();
+    restarted
+        .clone()
+        .post("relay/push".into(), push, 12)
+        .await
+        .unwrap();
+    drop(timeout(limit, restarted.batch.lock()).await.unwrap());
+    for i in 1..9 {
+        assert_eq!(rx.try_recv().unwrap(), i.to_string());
+    }
+    assert!(rx.try_recv().is_err());
+    assert_eq!(read_json(&file).unwrap()["fcm_pending_events"], json!([]));
+    let result = restarted
+        .clone()
+        .post("test-push".into(), json!({"channel":"both"}), 13)
+        .await
+        .unwrap();
+    assert_eq!(result["fcm_sent"], true);
+    assert_eq!(result["queued"], true);
+    assert_eq!(result["fcm_error"], Value::Null);
+    assert_eq!(rx.try_recv().unwrap(), result["event_id"]);
+    let echo = json!({"snapshot":{"recent_events":[{"event_id":result["event_id"],"created_at":13,"title":"PC"}]}});
+    let reply = restarted
+        .clone()
+        .post("relay/push".into(), echo, 14)
+        .await
+        .unwrap();
+    assert_eq!(
+        reply["pending_commands"][0]["payload"]["event_id"],
+        result["event_id"]
+    );
+    drop(timeout(limit, restarted.batch.lock()).await.unwrap());
+    assert!(rx.try_recv().is_err());
+    task.abort();
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
+async fn ack_write_failure_preserves_commands_and_fallbacks_on_disk_and_in_memory() {
+    let dir = directory();
+    let file = dir.join("relay-state.json");
+    atomic_json(
+        &file,
+        &json!({"pending_commands":[{"type":"settings_patch","payload":{}}],
+        "fcm_failed_event_ids":["event"]}),
+    )
+    .unwrap();
+    let open = || Relay::open(&dir, "fixture", Fcm::load(&dir.join("absent"))).unwrap();
+    let poll = json!({"ack_command_ids":[],"ack_failed_event_ids":[]});
+    let first = Arc::new(open())
+        .post("relay/push".into(), poll.clone(), 1)
+        .await
+        .unwrap();
+    let id = first["pending_commands"][0]["command_id"].as_str().unwrap();
+    let ack = json!({"ack_command_ids":[id],"ack_failed_event_ids":["event"]});
+    let mut relay = open();
+    relay.file = dir.clone();
+    let relay = Arc::new(relay);
+    assert!(matches!(
+        relay
+            .clone()
+            .post("relay/push".into(), ack.clone(), 2)
+            .await,
+        Err(Error::Storage)
+    ));
+    let saved = read_json(&file).unwrap();
+    assert_eq!(relay.state.lock().unwrap().persisted(), saved);
+    assert_eq!(
+        Arc::new(open())
+            .post("relay/push".into(), poll, 1)
+            .await
+            .unwrap(),
+        first
+    );
+    let reply = Arc::new(open())
+        .post("relay/push".into(), ack, 2)
+        .await
+        .unwrap();
+    assert_eq!(reply["pending_commands"], json!([]));
+    assert_eq!(reply["fcm_status"]["failed_event_ids"], json!([]));
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[tokio::test]
 async fn fcm_failure_survives_restart_and_drains_once() {
     let fake = Router::new()
         .route(
@@ -335,7 +887,7 @@ async fn fcm_failure_survives_restart_and_drains_once() {
         .unwrap();
     assert_eq!(result["fcm_sent"], false);
     assert_eq!(result["fcm_error"], "fcm_http_500");
-    for expected in [json!(["relay_test_2"]), json!([])] {
+    for expected in [json!([result["event_id"]]), json!([])] {
         let reply = open()
             .post("relay/push".into(), json!({}), 3)
             .await

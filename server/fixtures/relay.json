@@ -229,7 +229,9 @@
             "codex_bengalfox:primary:300"
           ],
           "quiet_hours": {
-            "enabled": true
+            "enabled": true,
+            "start": "01:00",
+            "end": "08:00"
           }
         }
       },
@@ -259,7 +261,9 @@
             "codex_bengalfox:primary:300"
           ],
           "quiet_hours": {
-            "enabled": true
+            "enabled": true,
+            "start": "01:00",
+            "end": "08:00"
           }
         }
       },
@@ -269,24 +273,29 @@
       "path": "antigravity/ingest",
       "now": 1750000000,
       "body": {
+        "source": "manual",
         "buckets": [
           {
             "bucket_id": "a",
+            "label": "a",
+            "duration_minutes": 300,
             "remaining_percent": 10,
             "resets_at": 1750000010
           },
           {
             "bucket_id": "b",
             "label": "week",
-            "duration_minutes": 10080
-          },
-          {}
+            "duration_minutes": 10080,
+            "remaining_percent": 0
+          }
         ]
       },
       "reply": {
         "ok": true,
-        "updated_buckets": 3,
-        "observed_at": 1750000000
+        "updated_buckets": 2,
+        "observed_at": 1750000000,
+        "queued": true,
+        "command_id": "$ingest_command"
       },
       "dispatch": []
     },
@@ -298,11 +307,13 @@
       },
       "reply": {
         "ok": true,
-        "event_id": "relay_test_1750000000",
+        "event_id": "$test_event",
         "ntfy_sent": false,
         "fcm_sent": false,
         "fcm_devices": 1,
-        "fcm_error": null
+        "fcm_error": null,
+        "queued": true,
+        "command_id": "$test_command"
       },
       "dispatch": []
     },
@@ -313,12 +324,12 @@
       "reply": {
         "recent_events": [
           {
-            "event_id": "relay_test_1750000000",
+            "event_id": "$test_event",
             "provider": "system",
             "kind": "test",
             "priority": 4,
             "title": "Mana Moe 云中继测试",
-            "message": "云中继 → Google FCM 推送连通正常（通道：ntfy）",
+            "message": "云中继测试推送（通道：ntfy）",
             "created_at": 1750000000,
             "delivered_ntfy": false
           },
@@ -377,12 +388,12 @@
       "reply": {
         "recent_events": [
           {
-            "event_id": "relay_test_1750000000",
+            "event_id": "$test_event",
             "provider": "system",
             "kind": "test",
             "priority": 4,
             "title": "Mana Moe 云中继测试",
-            "message": "云中继 → Google FCM 推送连通正常（通道：ntfy）",
+            "message": "云中继测试推送（通道：ntfy）",
             "created_at": 1750000000,
             "delivered_ntfy": false
           },
@@ -492,33 +503,40 @@
                 }
               }
             },
-            "queued_at": 1750000000
+            "queued_at": 1750000000,
+            "command_id": "$settings_command"
           },
           {
             "type": "antigravity_ingest",
             "payload": {
+              "source": "manual",
               "buckets": [
                 {
                   "bucket_id": "a",
+                  "label": "a",
+                  "duration_minutes": 300,
                   "remaining_percent": 10,
                   "resets_at": 1750000010
                 },
                 {
                   "bucket_id": "b",
                   "label": "week",
-                  "duration_minutes": 10080
-                },
-                {}
+                  "duration_minutes": 10080,
+                  "remaining_percent": 0
+                }
               ]
             },
-            "queued_at": 1750000000
+            "queued_at": 1750000000,
+            "command_id": "$ingest_command"
           },
           {
             "type": "test_push",
             "payload": {
-              "channel": "ntfy"
+              "channel": "ntfy",
+              "event_id": "$test_event"
             },
-            "queued_at": 1750000000
+            "queued_at": 1750000000,
+            "command_id": "$test_command"
           }
         ],
         "client_heartbeats": {
@@ -620,12 +638,12 @@
             "title": "Low"
           },
           {
-            "event_id": "relay_test_1750000000",
+            "event_id": "$test_event",
             "provider": "system",
             "kind": "test",
             "priority": 4,
             "title": "Mana Moe 云中继测试",
-            "message": "云中继 → Google FCM 推送连通正常（通道：ntfy）",
+            "message": "云中继测试推送（通道：ntfy）",
             "created_at": 1750000000,
             "delivered_ntfy": false
           },
@@ -753,7 +771,37 @@
         }
       },
       "dispatch": [
-        "4",
+        "0",
+        "1",
+        "2",
+        "3",
+        "4"
+      ]
+    },
+    {
+      "path": "relay/push",
+      "now": 1750000096,
+      "body": {
+        "ack_command_ids": [],
+        "ack_failed_event_ids": [],
+        "sync_interval_secs": 120
+      },
+      "reply": {
+        "ok": true,
+        "server_time": 1750000096,
+        "pending_commands": [],
+        "client_heartbeats": {
+          "mobile": 1750000000
+        },
+        "fcm_status": {
+          "enabled": true,
+          "devices": 1,
+          "failed_event_ids": [],
+          "last_delivery_at": null,
+          "last_error": null
+        }
+      },
+      "dispatch": [
         "5",
         "6",
         "7",
@@ -826,19 +874,19 @@
         "mode": "off"
       }
     },
-    "pc_last_push_at": 1750000095,
+    "pc_last_push_at": 1750000096,
     "pending_commands": [],
     "client_heartbeats": {
       "mobile": 1750000000
     },
     "extra_events": [
       {
-        "event_id": "relay_test_1750000000",
+        "event_id": "$test_event",
         "provider": "system",
         "kind": "test",
         "priority": 4,
         "title": "Mana Moe 云中继测试",
-        "message": "云中继 → Google FCM 推送连通正常（通道：ntfy）",
+        "message": "云中继测试推送（通道：ntfy）",
         "created_at": 1750000000,
         "delivered_ntfy": false
       }
@@ -857,21 +905,21 @@
     },
     "fcm_pushed_event_ids": [
       "old",
-      "relay_test_1750000000",
-      "radar_low",
-      "quota_1",
       "radar_hi",
-      "8",
-      "7",
-      "6",
-      "5",
-      "4",
-      "3",
-      "2",
-      "1",
+      "quota_1",
       "0",
-      "expired"
+      "1",
+      "2",
+      "3",
+      "4",
+      "5",
+      "6",
+      "7",
+      "8"
     ],
-    "fcm_failed_event_ids": []
+    "fcm_failed_event_ids": [],
+    "fcm_baseline_initialized": true,
+    "fcm_pending_events": [],
+    "sync_interval_secs": 120
   }
 }

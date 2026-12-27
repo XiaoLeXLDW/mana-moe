@@ -10,7 +10,7 @@ use axum::{
     http::{HeaderValue, Method, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use fcm::{Fcm, active_tokens, apply_delivery};
+use fcm::{Fcm, active_tokens};
 use mana_core::{atomic_json, read_json};
 use ring::digest::{SHA256, digest};
 use serde_json::{Value, json};
@@ -60,6 +60,7 @@ struct Relay {
     config_path: Option<PathBuf>,
     file: PathBuf,
     state: Mutex<State>,
+    batch: Arc<tokio::sync::Mutex<()>>,
     fcm: Fcm,
 }
 
@@ -122,6 +123,7 @@ impl Relay {
             config_path: None,
             file,
             state: Mutex::new(State::new(data, fcm.enabled())),
+            batch: Arc::default(),
             fcm,
         })
     }
@@ -186,13 +188,13 @@ impl Relay {
         let relay = self.clone();
         tokio::task::spawn_blocking(move || {
             let mut state = relay.state.lock().map_err(|_| Error::Storage)?;
-            let before = state.data.clone();
+            let before = state.clone();
             let result = change(&mut state).and_then(|value| {
-                atomic_json(&relay.file, &state.persisted()).map_err(|_| Error::Storage)?;
+                atomic_json(&relay.file, &state.data).map_err(|_| Error::Storage)?;
                 Ok(value)
             });
             if result.is_err() {
-                state.data = before;
+                *state = before;
             }
             result
         })
@@ -207,7 +209,7 @@ impl Relay {
     ) -> Result<(usize, Option<String>, usize), Error> {
         let delivery = self.fcm.dispatch(&tokens, &events).await;
         self.update(move |state| {
-            apply_delivery(&mut state.data, &delivery);
+            state.finish_delivery(&events, &delivery)?;
             if delivery.last_delivery_at.is_some() || delivery.last_error.is_some() {
                 state.last_error = delivery.last_error;
             }
@@ -224,13 +226,29 @@ impl Relay {
     }
 
     async fn post(self: Arc<Self>, path: String, body: Value, now: i64) -> Result<Value, Error> {
-        let (mut reply, tokens) = self
+        // Overlapping pushes can still enqueue and ACK while a single batch is in flight.
+        let batch = (path == "relay/push")
+            .then(|| self.batch.clone().try_lock_owned().ok())
+            .flatten();
+        let (mut reply, tokens, full) = self
             .update(move |state| {
-                let reply = state.post(&path, &body, now)?;
-                Ok((reply, active_tokens(&state.data["fcm_tokens"])))
+                let (reply, full) = match state.post(&path, &body, now) {
+                    Ok(reply) => (reply, false),
+                    // Reject the new snapshot without draining either ACK queue, but
+                    // keep flushing existing work so the next upload can fit.
+                    Err(Error::QueueFull) if path == "relay/push" => (
+                        state::Reply {
+                            events: state.next_batch(),
+                            ..Default::default()
+                        },
+                        true,
+                    ),
+                    Err(error) => return Err(error),
+                };
+                Ok((reply, active_tokens(&state.data["fcm_tokens"]), full))
             })
             .await?;
-        if !reply.events.is_empty() {
+        if !reply.events.is_empty() && (reply.synchronous || batch.is_some()) {
             if reply.synchronous || tokens.is_empty() || !self.fcm.enabled() {
                 let (sent, error, count) = self.deliver(tokens, reply.events).await?;
                 if reply.synchronous {
@@ -240,13 +258,18 @@ impl Relay {
                 }
             } else {
                 tokio::spawn(async move {
+                    let _guard = batch;
                     if self.deliver(tokens, reply.events).await.is_err() {
                         eprintln!("Failed to persist FCM result");
                     }
                 });
             }
         }
-        Ok(reply.body)
+        if full {
+            Err(Error::QueueFull)
+        } else {
+            Ok(reply.body)
+        }
     }
 }
 
@@ -275,6 +298,10 @@ async fn handle(Context(relay): Context<Arc<Relay>>, request: Request) -> Respon
             response(StatusCode::BAD_REQUEST, json!({"error":"invalid request"}))
         }
         Err(Error::Missing) => response(StatusCode::NOT_FOUND, json!({"error":"not found"})),
+        Err(Error::QueueFull) => response(
+            StatusCode::SERVICE_UNAVAILABLE,
+            json!({"error":"queue full"}),
+        ),
         Err(Error::Storage) => response(
             StatusCode::INTERNAL_SERVER_ERROR,
             json!({"error":"state unavailable"}),

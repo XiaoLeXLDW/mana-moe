@@ -68,7 +68,7 @@ location /api/v1/ {
 }
 ```
 
-最后到电脑端「服务器 → 云中继」打开开关，填入 HTTPS 根地址并把令牌留空，点「保存并应用」即可（客户端会自动拼 `/api/v1/…`）。电脑正常上传后的 90 秒内，健康检查会返回 `pc_online: true`。
+最后到电脑端「服务器 → 云中继」打开开关，填入 HTTPS 根地址并把令牌留空，点「保存并应用」即可（客户端会自动拼 `/api/v1/…`）。健康检查的在线窗口默认为 90 秒。电脑上报同步间隔时，窗口为该间隔的 3 倍，最短 90 秒。
 
 ## 在线更换令牌
 
@@ -86,7 +86,8 @@ location /api/v1/ {
 
 | 字段 | 说明 |
 | --- | --- |
-| `snapshot`、`settings`、`pc_last_push_at` | 最近一份快照、公开设置与电脑最后同步时间 |
-| `pending_commands`、`client_heartbeats`、`extra_events` | 最近 50 条待回传命令、手机心跳时间、最近 50 条中继事件 |
-| `fcm_tokens` | 按客户端 ID 索引的推送令牌对象（含 `token`、`device`、`updated_at`） |
+| `snapshot`、`settings`、`pc_last_push_at`、`sync_interval_secs` | 最近一份快照、公开设置、电脑最后同步时间和上报的同步间隔 |
+| `pending_commands`、`client_heartbeats`、`extra_events` | 最多 50 条带稳定 ID 的命令（合计最多 3 MiB）、最近一天内最多 128 个客户端的心跳、最近 50 条中继事件 |
+| `fcm_tokens` | 按客户端 ID 索引的推送令牌，最多 64 条，超过 90 天未更新的注册在写入时清理 |
+| `fcm_baseline_initialized`、`fcm_pending_events` | 首份快照是否已建立基线、最多 200 条待发送事件。每轮最多发送 5 条，发送结果落盘后出队 |
 | `fcm_pushed_event_ids`、`fcm_failed_event_ids` | 最近 200 条已推去重 ID，以及最多 50 条待回传电脑端走 ntfy 补发的失败 ID |
