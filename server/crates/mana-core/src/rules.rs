@@ -1,9 +1,19 @@
 //! Quota baselines are independent of display values and only move on a
 //! confirmed refill or a qualifying drop. State also round-trips Python saves.
 use crate::codex::{number, timestamp};
+use crate::config::{RULE_DEFAULTS, configured_rule};
 use chrono::{Local, TimeZone};
 use serde_json::{Value, json};
 use std::collections::HashSet;
+
+const FAST_POLL_TIMEOUT: f64 = 60.;
+
+fn recent_recovery(state: &Value, now: f64, timeout: f64) -> bool {
+    let recovery = &state["recovery"];
+    number(&recovery["last_tick"])
+        .or_else(|| number(&recovery["start"]))
+        .is_some_and(|tick| (0.0..=timeout).contains(&(now - tick)))
+}
 
 #[derive(Clone, Debug)]
 pub struct QuotaRules {
@@ -77,21 +87,21 @@ impl Confirmation {
 }
 
 fn drop_priority(rules: &Value, quota: &Value, baseline: f64, remaining: f64) -> Option<u8> {
-    let threshold = setting(rules, "low_quota_threshold_percent", 20.0);
-    let short = number(&quota["duration_minutes"]).is_some_and(|x| x > 0.0 && x <= 1440.0)
-        && (!rules["short_window_drop_step_percent"].is_null()
-            || !rules["short_window_low_drop_step_percent"].is_null());
-    let low = remaining <= threshold;
-    let (key, default) = match (short, low) {
-        (true, true) => ("short_window_low_drop_step_percent", 5.0),
-        (true, false) => ("short_window_drop_step_percent", 10.0),
-        (false, true) => ("low_quota_drop_step_percent", 1.0),
-        (false, false) => ("quota_drop_step_percent", 3.0),
+    let percent = |key: &str| {
+        configured_rule(rules, key)
+            .and_then(number)
+            .unwrap_or_else(|| RULE_DEFAULTS[key].as_f64().unwrap())
     };
-    let step = rules
-        .get(key)
-        .map_or(default, |v| number(v).unwrap_or(3.0))
-        .max(0.01);
+    let threshold = percent("low_quota_threshold_percent");
+    let short = number(&quota["duration_minutes"]).is_some_and(|x| x > 0.0 && x <= 1440.0);
+    let low = remaining <= threshold;
+    let key = match (short, low) {
+        (true, true) => "short_window_low_drop_step_percent",
+        (true, false) => "short_window_drop_step_percent",
+        (false, true) => "low_quota_drop_step_percent",
+        (false, false) => "quota_drop_step_percent",
+    };
+    let step = percent(key).max(0.01);
     if baseline - remaining >= step - 1e-9
         || (low && baseline > threshold)
         || (remaining <= 0.0 && baseline > 0.0)
@@ -105,6 +115,27 @@ fn drop_priority(rules: &Value, quota: &Value, baseline: f64, remaining: f64) ->
         })
     } else {
         None
+    }
+}
+
+fn percent_change(label: &str, before: f64, after: f64) -> String {
+    let precise = before.round_ties_even() == after.round_ties_even()
+        || [before, after].iter().any(|&n| n > 0. && n < 1.);
+    let display = |n: f64| {
+        if n > 0. && n < 0.05 {
+            n.to_string()
+        } else if precise && n.fract() != 0. {
+            format!("{n:.1}")
+        } else {
+            format!("{n:.0}")
+        }
+    };
+    let (a, b) = (display(before), display(after));
+    if before != after && a.trim_end_matches(".0") == b.trim_end_matches(".0") {
+        // Even tenths can hide the final hundredth of a percent.
+        format!("{label}：{before}% → {after}%")
+    } else {
+        format!("{label}：{a}% → {b}%")
     }
 }
 
@@ -139,6 +170,17 @@ impl QuotaRules {
         if !self.state.is_object() {
             self.state = json!({});
         }
+        for (id, state) in self.state.as_object_mut().unwrap() {
+            // Antigravity samples normally arrive two minutes apart.
+            let timeout = if id.starts_with("antigravity:") {
+                360.
+            } else {
+                FAST_POLL_TIMEOUT
+            };
+            if state["recovery"].is_object() && !recent_recovery(state, now, timeout) {
+                state["recovery"] = Value::Null;
+            }
+        }
         for quota in quotas.as_array().into_iter().flatten() {
             let Some(key) = quota["id"].as_str().filter(|s| !s.is_empty()) else {
                 continue;
@@ -146,10 +188,11 @@ impl QuotaRules {
             let Some(remaining) = number(&quota["remaining_percent"]) else {
                 continue;
             };
-            let reset = timestamp(&quota["resets_at"]);
+            let reset = timestamp(&quota["resets_at"]).filter(|&t| t > 0);
             let old = &mut self.state[key];
             if !old.is_object() {
-                *old = json!({"baseline":remaining,"last":remaining,"reset":reset,"last_at":now,"recovery":null});
+                *old = json!({"baseline":remaining,"last":remaining,"reset":reset,
+                    "reset_observed_at":reset.map(|_| now),"last_at":now,"recovery":null});
                 continue;
             }
 
@@ -167,6 +210,11 @@ impl QuotaRules {
             });
             let last = setting(old, "last", remaining);
             let previous = timestamp(&old["reset"]);
+            // Migrate old saves before an unconfirmed spike or rollback
+            // advances last_at independently of the trusted deadline.
+            if previous.is_some() && !old["reset_observed_at"].is_number() {
+                old["reset_observed_at"] = old["last_at"].clone();
+            }
             let pair = previous
                 .zip(reset)
                 .filter(|(before, after)| *before != 0 && *after != 0);
@@ -179,13 +227,7 @@ impl QuotaRules {
             {
                 old["rollback_guard"] = Value::Null;
             }
-            let message = || {
-                format!(
-                    "{label}：{}% → {}%",
-                    baseline.round_ties_even() as i64,
-                    remaining.round_ties_even() as i64
-                )
-            };
+            let message = || percent_change(label, baseline, remaining);
             let mut confirmed = false;
             if genuine_refill(rules, baseline, remaining, rolled) {
                 if confirmation.observe(&mut old["recovery"], remaining, now) {
@@ -241,13 +283,16 @@ impl QuotaRules {
 
             // A pending spike advances the clock only; keep the last trusted
             // deadline for subsequent rollover and reset-time checks.
-            let elapsed = (now - setting(old, "last_at", now)).max(0.0);
+            let elapsed = (now - setting(old, "reset_observed_at", now)).max(0.0);
             old["last_at"] = json!(now);
             if old["recovery"].is_object() {
                 continue;
             }
             old["last"] = json!(remaining);
-            old["reset"] = json!(reset);
+            if let Some(reset) = reset {
+                old["reset"] = json!(reset);
+                old["reset_observed_at"] = json!(now);
+            }
             let Some((before, after)) = pair else {
                 continue;
             };
@@ -315,11 +360,18 @@ impl QuotaRules {
     }
 
     pub fn poll_interval(&self, codex_config: &Value) -> f64 {
-        if self
-            .state
-            .as_object()
-            .is_some_and(|state| state.values().any(|x| x["recovery"].is_object()))
-        {
+        self.poll_interval_at(
+            codex_config,
+            chrono::Utc::now().timestamp_micros() as f64 / 1e6,
+        )
+    }
+
+    fn poll_interval_at(&self, codex_config: &Value, now: f64) -> f64 {
+        if self.state.as_object().is_some_and(|state| {
+            state
+                .values()
+                .any(|x| recent_recovery(x, now, FAST_POLL_TIMEOUT))
+        }) {
             2.5
         } else {
             setting(codex_config, "poll_interval_seconds", 30.0)
@@ -330,8 +382,115 @@ impl QuotaRules {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    // The Python snapshots predate the separate deadline observation clock.
+    pub(crate) fn add_reset_observations(expected: &mut Value, previous: &Value) {
+        for (id, rule) in expected.as_object_mut().unwrap() {
+            rule["reset_observed_at"] =
+                if rule["recovery"].is_object() || rule["rollback_pending"].is_object() {
+                    previous[id]["reset_observed_at"].clone()
+                } else if rule["reset"].is_number() {
+                    rule["last_at"].clone()
+                } else {
+                    Value::Null
+                };
+        }
+    }
+
+    fn window(percent: f64, reset: i64) -> Value {
+        json!([{"id":"codex:x:primary:300","duration_minutes":300,
+            "remaining_percent":percent,"resets_at":reset}])
+    }
+
+    #[test]
+    fn missing_short_window_settings_match_public_defaults() {
+        let public = crate::config::safe_settings(&json!({}));
+        for rules in [&json!({}), &public["rules"]] {
+            let mut engine = QuotaRules::default();
+            for (i, (percent, count)) in
+                [(90., 0), (85., 0), (80., 1), (20., 1), (19., 0), (15., 1)]
+                    .into_iter()
+                    .enumerate()
+            {
+                assert_eq!(
+                    engine
+                        .evaluate(&window(percent, 1000), rules, i as f64)
+                        .len(),
+                    count
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_global_steps_are_visible_and_apply_until_short_steps_are_configured() {
+        let mut config =
+            json!({"rules":{"quota_drop_step_percent":1,"low_quota_drop_step_percent":2}});
+        let public = crate::config::safe_settings(&config);
+        assert_eq!(public["rules"]["short_window_drop_step_percent"], 1);
+        assert_eq!(public["rules"]["short_window_low_drop_step_percent"], 2);
+        for rules in [&config["rules"], &public["rules"]] {
+            let mut engine = QuotaRules::default();
+            engine.evaluate(&window(90., 1000), rules, 1.);
+            assert_eq!(engine.evaluate(&window(88., 1000), rules, 2.).len(), 1);
+        }
+        config["rules"]["short_window_drop_step_percent"] = json!(10);
+        let public = crate::config::safe_settings(&config);
+        assert_eq!(public["rules"]["short_window_drop_step_percent"], 10);
+        assert_eq!(public["rules"]["short_window_low_drop_step_percent"], 5);
+    }
+
+    #[test]
+    fn vanished_recovery_expires_even_without_new_samples() {
+        let now = chrono::Utc::now().timestamp() as f64;
+        let mut engine = QuotaRules::default();
+        engine.evaluate(&window(20., 1000), &json!({}), now - 601.);
+        engine.evaluate(&window(90., 1000), &json!({}), now - 600.);
+        assert_eq!(engine.poll_interval(&json!({})), 30.);
+        engine.evaluate(&json!([]), &json!({}), now);
+        assert!(engine.state["codex:x:primary:300"]["recovery"].is_null());
+        engine.evaluate(&window(90., 1000), &json!({}), now);
+        assert_eq!(engine.poll_interval(&json!({})), 2.5);
+        assert_eq!(engine.state["codex:x:primary:300"]["recovery"]["count"], 1);
+    }
+
+    #[test]
+    fn pending_recovery_does_not_shift_trusted_reset_observation() {
+        let mut engine = QuotaRules::default();
+        engine.evaluate(&window(60., 10000), &json!({}), 100.);
+        // Simulate a saved state written before reset_observed_at existed.
+        engine.state["codex:x:primary:300"]
+            .as_object_mut()
+            .unwrap()
+            .remove("reset_observed_at");
+        engine.evaluate(&window(90., 15000), &json!({}), 270.);
+        assert_eq!(
+            engine.state["codex:x:primary:300"]["reset_observed_at"],
+            100.
+        );
+        let mut restored = QuotaRules {
+            state: serde_json::from_str(&engine.state.to_string()).unwrap(),
+            ..Default::default()
+        };
+        let events = restored.evaluate(&window(60., 10180), &json!({}), 280.);
+        assert!(events.is_empty(), "{events:?}");
+        let events = restored.evaluate(&window(60., 10500), &json!({}), 290.);
+        assert_eq!(events[0]["kind"], "reset_time");
+    }
+
+    #[test]
+    fn exhausted_quota_message_keeps_fractional_baseline() {
+        let mut engine = QuotaRules::default();
+        engine.evaluate(&window(0.4, 1000), &json!({}), 1.);
+        let events = engine.evaluate(&window(0., 1000), &json!({}), 2.);
+        assert_eq!(events[0]["message"], "额度：0.4% → 0%");
+        assert_eq!(events[0]["priority"], 5);
+        assert_eq!(percent_change("x", 0.01, 0.), "x：0.01% → 0%");
+        assert_eq!(percent_change("x", 6., 0.01), "x：6% → 0.01%");
+        assert_eq!(percent_change("x", 64., 64.5), "x：64% → 64.5%");
+    }
 
     #[test]
     fn python_state_transitions() {
@@ -341,15 +500,35 @@ mod tests {
             chrono::FixedOffset::east_opt(data["utc_offset"].as_i64().unwrap() as i32).unwrap();
         for case in data["cases"].as_array().unwrap() {
             let mut engine = QuotaRules::default();
-            let rules = &case["rules"];
+            // Replay the legacy 3/1 policy explicitly. The default 10/5
+            // policy is covered by missing_short_window_settings_match_public_defaults.
+            let mut rules = case["rules"].clone();
+            if rules["short_window_drop_step_percent"].is_null() {
+                rules["short_window_drop_step_percent"] = json!(3);
+                rules["short_window_low_drop_step_percent"] = json!(1);
+            }
+            let mut previous = json!({});
             for step in case["steps"].as_array().unwrap() {
                 let now = step["now"].as_f64().unwrap();
-                let mut events = engine.evaluate_in(&step["quotas"], rules, now, &zone);
-                events.extend(engine.evaluate_credits(&step["credits"], rules, now as i64));
-                assert_eq!(json!(events), step["events"], "{} {now}", case["name"]);
-                assert_eq!(engine.state, step["state"], "{} {now}", case["name"]);
+                let mut events = engine.evaluate_in(&step["quotas"], &rules, now, &zone);
+                events.extend(engine.evaluate_credits(&step["credits"], &rules, now as i64));
+                let mut expected_events = step["events"].clone();
+                for event in expected_events.as_array_mut().unwrap() {
+                    let message = match event["message"].as_str() {
+                        Some("额度：4% → 0%") => "额度：4.5% → 0.2%",
+                        Some("额度：0% → 0%") => "额度：0.2% → 0%",
+                        Some("额度：64% → 64%") => "额度：64% → 64.5%",
+                        _ => continue,
+                    };
+                    event["message"] = message.into();
+                }
+                assert_eq!(json!(events), expected_events, "{} {now}", case["name"]);
+                let mut expected = step["state"].clone();
+                add_reset_observations(&mut expected, &previous);
+                assert_eq!(engine.state, expected, "{} {now}", case["name"]);
+                previous = expected;
                 assert_eq!(
-                    engine.poll_interval(&json!({})),
+                    engine.poll_interval_at(&json!({}), now),
                     step["interval"].as_f64().unwrap()
                 );
             }

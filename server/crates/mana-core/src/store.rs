@@ -17,6 +17,26 @@ pub fn create_json(path: &Path, value: &Value) -> io::Result<()> {
     publish(path, value, false)
 }
 
+pub use create_json as create_once_json;
+
+/// Serialize a read-modify-write operation with other cooperating writers.
+/// Lock a stable sibling: replacing the JSON changes its file identity. Leave
+/// the sibling in place so waiters and new arrivals always lock the same file.
+/// The ordinary JSON helpers do not re-lock and can be called inside `operation`.
+pub fn with_file_lock<T>(path: &Path, operation: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
+    fs::create_dir_all(path.parent().ok_or(io::ErrorKind::InvalidInput)?)?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let lock = options.open(path.with_added_extension("lock"))?;
+    lock.lock()?;
+    operation()
+}
+
 fn publish(path: &Path, value: &Value, replace: bool) -> io::Result<()> {
     let dir = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
     fs::create_dir_all(dir)?;
@@ -58,4 +78,43 @@ fn create_preserves_existing_and_replace_publishes() {
     atomic_json(&path, &Value::from(3)).unwrap();
     assert_eq!(read_json(&path).unwrap(), 3);
     fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn locked_updates_serialize_across_processes() {
+    use std::{env, process::Command};
+    const TEST_NAME: &str = "store::locked_updates_serialize_across_processes";
+    const CHILD: &str = "MANA_CORE_LOCK_TEST_NONCE";
+    let path = |nonce: u64| env::temp_dir().join(format!("mana-{nonce}.json"));
+    if let Ok(nonce) = env::var(CHILD) {
+        let path = path(nonce.parse().unwrap());
+        for _ in 0..5 {
+            with_file_lock(&path, || {
+                let n = read_json(&path)?.as_u64().unwrap();
+                std::thread::sleep(std::time::Duration::from_millis(5));
+                atomic_json(&path, &Value::from(n + 1))
+            })
+            .unwrap();
+        }
+        return;
+    }
+    let nonce = getrandom::u64().unwrap();
+    let path = path(nonce);
+    create_once_json(&path, &Value::from(0)).unwrap();
+    let children: Vec<_> = (0..3)
+        .map(|_| {
+            Command::new(env::current_exe().unwrap())
+                .args(["--exact", TEST_NAME])
+                .env(CHILD, nonce.to_string())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap()
+        })
+        .collect();
+    for mut child in children {
+        assert!(child.wait().unwrap().success());
+    }
+    assert_eq!(read_json(&path).unwrap(), 15);
+    fs::remove_file(&path).unwrap();
+    fs::remove_file(path.with_added_extension("lock")).unwrap();
 }

@@ -1,6 +1,7 @@
 //! Allowlist Codex quota and credit metadata before crossing the API boundary.
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
+use std::collections::HashMap;
 
 pub fn number(value: &Value) -> Option<f64> {
     let x = match value {
@@ -78,7 +79,7 @@ pub fn duration_label(minutes: Option<i64>) -> String {
 }
 
 fn field<'a>(v: &'a Value, first: &str, second: &str) -> &'a Value {
-    v.get(first).unwrap_or(&v[second])
+    v.get(first).filter(|v| !v.is_null()).unwrap_or(&v[second])
 }
 
 fn groups(result: &Value) -> impl Iterator<Item = (&String, &Value)> {
@@ -107,20 +108,20 @@ pub fn normalize_rate_limits(payload: &Value, now: i64) -> Value {
     if limits.is_empty() {
         let one = result
             .get("rateLimits")
+            .filter(|v| v.is_object())
             .or_else(|| result.get("rate_limits"))
             .unwrap_or(result);
         limits.push(("codex", one));
     }
-    let mut quotas = Vec::new();
+    let mut quotas: Vec<Value> = Vec::new();
+    let mut first = HashMap::<String, (usize, &str)>::new();
     for (raw_id, group) in limits {
-        let explicit = group.get("limitId").map(|v| {
-            if truthy(v) {
-                scalar_text(v)
-            } else {
-                String::new()
-            }
-        });
-        let id = identifier(explicit.as_deref().unwrap_or(raw_id)).unwrap_or("codex");
+        let explicit = group.get("limitId").filter(|v| truthy(v)).map(scalar_text);
+        let id = explicit
+            .as_deref()
+            .and_then(identifier)
+            .or_else(|| identifier(raw_id))
+            .unwrap_or("codex");
         for key in ["primary", "secondary"] {
             let window = &group[key];
             let Some(used) = number(field(window, "usedPercent", "used_percent")) else {
@@ -129,8 +130,24 @@ pub fn normalize_rate_limits(payload: &Value, now: i64) -> Value {
             let duration = timestamp(field(window, "windowDurationMins", "window_duration_mins"));
             let reset = timestamp(field(window, "resetsAt", "resets_at"));
             let label = duration_label(duration);
+            let mut window_id = format!("codex:{id}:{key}:{}", duration.unwrap_or(0));
+            if let Some(&(index, other)) = first.get(&window_id) {
+                // Disambiguate both sides, independent of map order. Raw keys
+                // can contain private values and must never leak into the ID.
+                let distinct = |raw: &str| {
+                    format!(
+                        "codex:group:{:x}:{key}:{}",
+                        Sha256::digest(raw),
+                        duration.unwrap_or(0)
+                    )
+                };
+                quotas[index]["id"] = distinct(other).into();
+                window_id = distinct(raw_id);
+            } else {
+                first.insert(window_id.clone(), (quotas.len(), raw_id));
+            }
             quotas.push(json!({
-                "id":format!("codex:{id}:{key}:{}",duration.unwrap_or(0)),
+                "id":window_id,
                 "provider":"codex","group":"Codex","label":format!("Codex · {label}"),"window_label":label,
                 "duration_minutes":duration,"remaining_percent":round2((100.0-used).clamp(0.0,100.0)),
                 "resets_at":reset,"reset_status":if reset.unwrap_or(0)!=0 {"scheduled"}else{"unknown"},
@@ -161,8 +178,7 @@ pub fn normalize_credit_balance(payload: &Value, now: i64) -> Value {
 pub fn reset_credits(payload: &Value) -> Option<Value> {
     ["rateLimitResetCredits", "resetCredits", "reset_credits"]
         .iter()
-        .find_map(|key| payload.get(*key))
-        .filter(|v| v.is_array() || v.is_object())
+        .find_map(|key| payload.get(*key).filter(|v| v.is_array() || v.is_object()))
         .map(normalize_credits)
 }
 
@@ -205,6 +221,45 @@ pub fn normalize_credits(payload: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn null_limit_ids_preserve_mapping_keys_and_duplicates_are_unique() {
+        let group = json!({"limitId":null,"primary":{"usedPercent":10,"windowDurationMins":300}});
+        let mut duplicate = group.clone();
+        duplicate["limitId"] = "shared".into();
+        let input = json!({"rateLimitsByLimitId":{
+            "one":group,"two.2":group,"a":duplicate,"b":duplicate,
+            "bad@private":group,"also@private":group
+        }});
+        let quotas = normalize_rate_limits(&input, 1);
+        assert_eq!(quotas[0]["id"], "codex:one:primary:300");
+        assert_eq!(quotas[1]["id"], "codex:two.2:primary:300");
+        let ids: std::collections::HashSet<_> = quotas
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|q| q["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids.len(), 6);
+        assert!(!quotas.to_string().contains("private"));
+    }
+
+    #[test]
+    fn invalid_credit_alias_does_not_mask_later_valid_container() {
+        let cases = [
+            json!({"rateLimitResetCredits":null,"resetCredits":[{"expiresAt":123}]}),
+            json!({"rateLimitResetCredits":false,"resetCredits":42,"reset_credits":{"availableCount":1}}),
+        ];
+        for input in cases {
+            assert_eq!(reset_credits(&input).unwrap()["available_count"], 1);
+        }
+        let input = json!({"rateLimits":null,"rate_limits":{"primary":{"usedPercent":null,"used_percent":0}}});
+        assert_eq!(
+            normalize_rate_limits(&input, 1)[0]["remaining_percent"],
+            100.
+        );
+    }
+
     #[test]
     fn python_normalization_parity() {
         let data: Value =

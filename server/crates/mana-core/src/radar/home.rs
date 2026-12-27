@@ -1,5 +1,5 @@
 //! Extract semantic news and ledger markers without rendering HTML or fetching linked content.
-use super::{HOME, classify_radar_importance, text};
+use super::{HOME, Text, classify_radar_importance};
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
 use reqwest::Url;
 use serde_json::{Value, json};
@@ -59,21 +59,19 @@ fn entity(s: &str) -> Option<char> {
     })
 }
 
-fn decode(s: &str) -> String {
-    let mut parts = s.split('&');
-    let mut out = parts.next().unwrap().to_owned();
-    for part in parts {
-        if let Some((name, tail)) = part.split_once(';')
-            && let Some(c) = entity(name)
+fn decoded(mut s: &str) -> impl Iterator<Item = char> + '_ {
+    std::iter::from_fn(move || {
+        let c = s.chars().next()?;
+        s = &s[c.len_utf8()..];
+        if c == '&'
+            && let Some(end) = s.bytes().take(16).position(|b| b == b';')
+            && let Some(decoded) = entity(&s[..end])
         {
-            out.push(c);
-            out.push_str(tail);
-        } else {
-            out.push('&');
-            out.push_str(part);
+            s = &s[end + 1..];
+            return Some(decoded);
         }
-    }
-    out
+        Some(c)
+    })
 }
 
 fn attributes(mut rest: &str) -> HashMap<String, String> {
@@ -101,7 +99,7 @@ fn attributes(mut rest: &str) -> HashMap<String, String> {
             key.as_str(),
             "id" | "class" | "datetime" | "href" | "data-news-entry" | "data-ledger-event"
         ) {
-            attrs.insert(key, decode(value));
+            attrs.insert(key, decoded(value).collect());
         }
     }
     attrs
@@ -111,7 +109,7 @@ struct Record {
     depth: usize,
     kind: &'static str,
     item: Value,
-    capture: Option<(&'static str, usize, String)>,
+    capture: Option<(&'static str, usize, Text)>,
 }
 
 impl Record {
@@ -154,7 +152,7 @@ impl Record {
             } else {
                 return;
             };
-            self.capture = Some((field, stack.len(), String::new()));
+            self.capture = Some((field, stack.len(), Text::new(1000)));
         }
     }
 }
@@ -164,12 +162,29 @@ struct Parser {
     stack: Vec<(String, bool)>,
     record: Option<Record>,
     recognized: bool,
+    section_depth: Option<usize>,
+    has_content: bool,
     news: Vec<Value>,
     ledger: Vec<Value>,
 }
 
 impl Parser {
     fn start(&mut self, tag: &str, attrs: HashMap<String, String>) {
+        // An opening li implicitly closes its preceding sibling, but never
+        // an outer li in a nested list.
+        if tag == "li"
+            && self
+                .stack
+                .iter()
+                .rev()
+                .find(|(name, _)| matches!(name.as_str(), "li" | "ul" | "ol" | "menu"))
+                .is_some_and(|(name, _)| name == "li")
+        {
+            self.end("li");
+        }
+        if self.section_depth.is_some() && !matches!(tag, "ul" | "ol") {
+            self.has_content = true;
+        }
         let body = attrs
             .get("class")
             .is_some_and(|s| s.split_whitespace().any(|c| c == "qr-ledger-body"));
@@ -179,6 +194,7 @@ impl Parser {
             Some("codex-reviewed-news" | "reset-ledger")
         ) {
             self.recognized = true;
+            self.section_depth = Some(self.stack.len());
         }
         if tag == "li" && self.record.is_none() {
             let (kind, item) = if attrs.contains_key("data-news-entry") {
@@ -195,6 +211,7 @@ impl Parser {
                 return;
             };
             self.recognized = true;
+            self.has_content = true;
             self.record = Some(Record {
                 depth: self.stack.len(),
                 kind,
@@ -212,11 +229,14 @@ impl Parser {
             return;
         };
         self.stack.truncate(index);
+        if self.section_depth.is_some_and(|depth| depth > index) {
+            self.section_depth = None;
+        }
         let Some(record) = &mut self.record else {
             return;
         };
         if let Some((field, _, content)) = record.capture.take_if(|(_, depth, _)| *depth > index) {
-            record.item[field] = text(&content, 1000).into();
+            record.item[field] = content.value.into();
         }
         if record.depth > index {
             let mut record = self.record.take().unwrap();
@@ -237,11 +257,13 @@ impl Parser {
 pub(super) fn parse(mut raw: &str) -> Option<Value> {
     let mut parser = Parser::default();
     while let Some((data, tail)) = raw.split_once('<') {
+        if parser.section_depth.is_some() && !data.trim().is_empty() {
+            parser.has_content = true;
+        }
         if let Some(record) = &mut parser.record
             && let Some((_, _, content)) = &mut record.capture
         {
-            content.push(' ');
-            content.push_str(&decode(data));
+            content.push(decoded(data));
         }
         if tail.starts_with("!--") {
             raw = tail.split_once("-->")?.1;
@@ -267,6 +289,35 @@ pub(super) fn parse(mut raw: &str) -> Option<Value> {
             .split_once(char::is_whitespace)
             .unwrap_or((stripped, ""));
         let name = name.to_ascii_lowercase();
+        if matches!(
+            name.as_str(),
+            "br" | "hr"
+                | "p"
+                | "div"
+                | "li"
+                | "ul"
+                | "ol"
+                | "blockquote"
+                | "section"
+                | "article"
+                | "header"
+                | "footer"
+                | "pre"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "table"
+                | "tr"
+                | "td"
+                | "th"
+        ) && let Some(record) = &mut parser.record
+            && let Some((_, _, content)) = &mut record.capture
+        {
+            content.push(std::iter::once(' '));
+        }
         if closing {
             parser.end(&name);
         } else if !tag.ends_with('/') && matches!(name.as_str(), "script" | "style") {
@@ -304,7 +355,22 @@ pub(super) fn parse(mut raw: &str) -> Option<Value> {
             }
         }
     }
-    parser
-        .recognized
-        .then(|| json!({"reset_ledger":parser.ledger,"news":parser.news}))
+    if parser
+        .record
+        .as_ref()
+        .is_some_and(|record| record.depth == parser.stack.len())
+    {
+        parser.end("li");
+    }
+    // An explicitly empty section is valid. A changed or truncated page
+    // with no usable records must not replace a known-good snapshot.
+    if !parser.recognized
+        || parser.record.is_some()
+        || (parser.news.is_empty()
+            && parser.ledger.is_empty()
+            && (parser.has_content || parser.section_depth.is_some()))
+    {
+        return None;
+    }
+    Some(json!({"reset_ledger":parser.ledger,"news":parser.news}))
 }

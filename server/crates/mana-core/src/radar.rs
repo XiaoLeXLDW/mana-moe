@@ -3,11 +3,16 @@ mod home;
 #[cfg(test)]
 mod tests;
 
-use crate::{atomic_json, read_json};
+use crate::{atomic_json, read_json, with_file_lock};
 use reqwest::{Client, Response, header, redirect, retry};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::{collections::HashSet, path::PathBuf, time::Duration};
+use std::{
+    collections::HashSet,
+    io,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 const MAX_BYTES: usize = 6 * 1024 * 1024;
 const HOME: &str = "https://codexradar.com/";
@@ -74,13 +79,47 @@ async fn body(mut response: Response) -> Option<String> {
     Some(String::from_utf8_lossy(&data).into_owned())
 }
 
+struct Text {
+    value: String,
+    remaining: usize,
+    space: bool,
+}
+
+impl Text {
+    fn new(limit: usize) -> Self {
+        Self {
+            value: String::new(),
+            remaining: limit,
+            space: false,
+        }
+    }
+
+    fn push(&mut self, mut chars: impl Iterator<Item = char>) {
+        while self.remaining > 0
+            && let Some(c) = chars.next()
+        {
+            if c.is_whitespace() {
+                self.space = !self.value.is_empty();
+                continue;
+            }
+            if self.space {
+                self.value.push(' ');
+                self.space = false;
+                self.remaining -= 1;
+                if self.remaining == 0 {
+                    break;
+                }
+            }
+            self.value.push(c);
+            self.remaining -= 1;
+        }
+    }
+}
+
 fn text(s: &str, limit: usize) -> String {
-    s.split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(limit)
-        .collect()
+    let mut text = Text::new(limit);
+    text.push(s.chars());
+    text.value
 }
 
 fn parse(name: &str, raw: &str) -> Option<Value> {
@@ -91,37 +130,42 @@ fn parse(name: &str, raw: &str) -> Option<Value> {
     if data["ok"] == false {
         return None;
     }
-    let entries: Vec<_> = match name {
-        "ratings" => data["models"]
-            .as_array()?
+    let items = match name {
+        "ratings" => data["models"].as_array()?,
+        "speed" if data["contract"] == "deng-speed-public/1" => data["items"].as_array()?,
+        _ => return None,
+    };
+    let entries: Vec<_> = if name == "ratings" {
+        items
             .iter()
             .filter_map(|item| {
-                let model = item["id"].as_str().filter(|s| !s.is_empty())?;
+                let model = item["id"].as_str().filter(|s| !s.trim().is_empty())?;
                 let count = item["count"].as_u64()?;
                 item["average"].as_f64()?;
                 Some(json!({"model":text(model,100),"score":item["average"],"sample_count":count}))
             })
             .take(100)
-            .collect(),
-        "speed" if data["contract"] == "deng-speed-public/1" => {
-            let window = data["window"]
-                .as_str()
-                .filter(|s| s.chars().count() <= 20)?;
-            data["items"].as_array()?.iter().filter_map(|item| {
-                let model = item["model"].as_str().filter(|s| !s.is_empty())?;
-                item["outputTokS"].as_f64()?;
-                Some(json!({"model":text(model,100),"tokens_per_second":item["outputTokS"],"window":window}))
-            }).take(100).collect()
-        }
-        _ => return None,
+            .collect()
+    } else {
+        let window = data["window"]
+            .as_str()
+            .filter(|s| !s.trim().is_empty() && s.chars().take(21).count() <= 20)?;
+        items.iter().filter_map(|item| {
+            let model = item["model"].as_str().filter(|s| !s.trim().is_empty())?;
+            item["outputTokS"].as_f64()?;
+            Some(json!({"model":text(model,100),"tokens_per_second":item["outputTokS"],"window":window}))
+        }).take(100).collect()
     };
+    if !items.is_empty() && entries.is_empty() {
+        return None;
+    }
     Some(json!({(name):entries}))
 }
 
 pub struct Provider {
     data: Value,
     path: PathBuf,
-    seen: Option<Vec<String>>,
+    seen: io::Result<Option<Vec<String>>>,
 }
 
 pub struct Update {
@@ -129,20 +173,23 @@ pub struct Update {
     keys: Vec<String>,
 }
 
+fn read_seen(path: &Path) -> io::Result<Option<Vec<String>>> {
+    let mut keys: Vec<String> = match read_json(path) {
+        Ok(raw) => serde_json::from_value(raw)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    if keys.iter().any(String::is_empty) {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    keys.truncate(400);
+    Ok(Some(keys))
+}
+
 impl Provider {
     pub fn new(config: &Value, path: PathBuf) -> Self {
         let data = initial_snapshot(config);
-        let seen = read_json(&path).ok().and_then(|raw| {
-            Some(
-                raw.as_array()?
-                    .iter()
-                    .filter_map(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .take(400)
-                    .map(str::to_owned)
-                    .collect(),
-            )
-        });
+        let seen = read_seen(&path);
         Self { data, path, seen }
     }
 
@@ -207,10 +254,11 @@ impl Provider {
         if self.data["sources"]["home"]["status"] != "ok" {
             return None;
         }
-        let notify = self.seen.is_some()
+        let seen = self.seen.as_ref().ok()?;
+        let notify = seen.is_some()
             && config["radar_notifications"]["enabled"] != false
             && config["rules"]["radar_notifications_enabled"] != false;
-        let previous = self.seen.as_deref().unwrap_or_default();
+        let previous = seen.as_deref().unwrap_or_default();
         let mut keys = Vec::new();
         let mut unique = HashSet::new();
         let mut high = Vec::new();
@@ -222,7 +270,11 @@ impl Provider {
                         && !previous.contains(&key)
                         && classify_radar_importance(category, item) == "high"
                     {
-                        high.push((category, item["title"].as_str().unwrap_or("重要信息更新")));
+                        high.push((
+                            category,
+                            item["title"].as_str().unwrap_or("重要信息更新"),
+                            key.clone(),
+                        ));
                     }
                     keys.push(key);
                 }
@@ -243,15 +295,32 @@ impl Provider {
 
     /// Advance only after any new notification has reached the event log.
     pub fn accept(&mut self, update: Update) {
-        let _ = atomic_json(&self.path, &json!(update.keys));
-        self.seen = Some(update.keys);
+        let Ok(previous) = &self.seen else { return };
+        let mut keys = update.keys;
+        let result = with_file_lock(&self.path, || {
+            // Preserve fingerprints another process accepted while this
+            // notification was in flight. Never publish over unreadable data.
+            let current = read_seen(&self.path)?;
+            if &current != previous
+                && let Some(current) = current
+            {
+                let mut unique = HashSet::new();
+                keys.extend(current);
+                keys.retain(|key| unique.insert(key.clone()));
+                keys.truncate(400);
+            }
+            atomic_json(&self.path, &json!(keys))
+        });
+        if result.is_ok() {
+            self.seen = Ok(Some(keys));
+        }
     }
 }
 
-fn notification(high: &[(&str, &str)]) -> Option<Value> {
+fn notification(high: &[(&str, &str, String)]) -> Option<Value> {
     let (kind, title, message) = match high {
         [] => return None,
-        [(category, headline)] => {
+        [(category, headline, _)] => {
             let title = if *category == "reset_ledger" {
                 "Codex 站方重置台账"
             } else {
@@ -268,7 +337,7 @@ fn notification(high: &[(&str, &str)]) -> Option<Value> {
             let mut lines: Vec<_> = items
                 .iter()
                 .take(3)
-                .map(|(_, s)| format!("• {:.70}", s))
+                .map(|(_, s, _)| format!("• {:.70}", s))
                 .collect();
             if count > 3 {
                 lines.push(format!("… 另有 {} 条，详见雷达板块", count - 3));
@@ -280,7 +349,13 @@ fn notification(high: &[(&str, &str)]) -> Option<Value> {
             )
         }
     };
-    Some(json!({"provider":"radar","kind":kind,"priority":4,"title":title,"message":message}))
+    // Use all new fingerprints, even those omitted from the digest preview.
+    let mut keys: Vec<_> = high.iter().map(|(_, _, key)| key.as_str()).collect();
+    keys.sort_unstable();
+    let event_id = format!("evt_radar_{:x}", Sha256::digest(keys.concat()));
+    Some(
+        json!({"event_id":event_id,"provider":"radar","kind":kind,"priority":4,"title":title,"message":message}),
+    )
 }
 
 fn fingerprint(category: &str, item: &Value) -> String {
