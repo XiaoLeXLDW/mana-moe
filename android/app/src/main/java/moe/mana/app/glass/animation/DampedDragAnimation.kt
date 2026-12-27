@@ -39,6 +39,7 @@ internal class DampedDragAnimation(
     val canDrag: (Offset) -> Boolean = { true },
     val onDragStarted: DampedDragAnimation.(position: Offset) -> Unit,
     val onDragStopped: DampedDragAnimation.() -> Unit,
+    val onDragCancelled: DampedDragAnimation.() -> Unit,
     val onDrag: DampedDragAnimation.(size: IntSize, dragAmount: Offset) -> Unit,
 ) {
 
@@ -67,7 +68,7 @@ internal class DampedDragAnimation(
     val scaleY: Float get() = scaleYAnimation.value
     val velocity: Float get() = velocityAnimation.value
 
-    val modifier: Modifier = Modifier.pointerInput(Unit) {
+    val modifier: Modifier = Modifier.pointerInput(this) {
         inspectDragGestures(
             onDragStart = { down ->
                 onDragStarted(down.position)
@@ -78,7 +79,7 @@ internal class DampedDragAnimation(
                 release()
             },
             onDragCancel = {
-                onDragStopped()
+                onDragCancelled()
                 release()
             },
         ) { change, dragAmount ->
@@ -122,15 +123,19 @@ internal class DampedDragAnimation(
     }
 
     fun animateToValue(value: Float) {
+        press()
+        settleToValue(value)
+        release()
+    }
+
+    fun settleToValue(value: Float) {
         animationScope.launch {
             mutatorMutex.mutate {
-                press()
                 val targetValue = value.coerceIn(valueRange)
                 launch { valueAnimation.animateTo(targetValue, valueAnimationSpec) }
                 if (velocity != 0f) {
                     launch { velocityAnimation.animateTo(0f, velocityAnimationSpec) }
                 }
-                release()
             }
         }
     }
@@ -152,15 +157,16 @@ internal suspend fun PointerInputScope.inspectDragGestures(
         val initialDown = awaitFirstDown(false, PointerEventPass.Initial)
         val down = awaitFirstDown(false)
         onDragStart(down)
-        onDrag(initialDown, Offset.Zero)
-        val upEvent = drag(
-            pointerId = initialDown.id,
-            onDrag = { onDrag(it, it.positionChange()) },
-        )
-        if (upEvent == null) {
-            onDragCancel()
-        } else {
-            onDragEnd(upEvent)
+        var upEvent: PointerInputChange? = null
+        try {
+            onDrag(initialDown, Offset.Zero)
+            upEvent = drag(
+                pointerId = initialDown.id,
+                onDrag = { onDrag(it, it.positionChange()) },
+            )
+        } finally {
+            // Pointer input can be cancelled while awaiting the next event.
+            if (upEvent == null) onDragCancel() else onDragEnd(upEvent)
         }
     }
 }

@@ -1,6 +1,9 @@
 package moe.mana.app
 
+import moe.mana.app.data.Endpoint
+import moe.mana.app.data.MAX_RESPONSE_BYTES
 import moe.mana.app.data.ManaApiClient
+import moe.mana.app.data.readResponse
 import moe.mana.app.data.TimeFormatters
 import moe.mana.app.model.DaemonHealth
 import moe.mana.app.model.DaemonSettings
@@ -15,21 +18,38 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URL
 
 class ManaContractTest {
 
-    private class StubConnection(url: URL, private val status: Int) : HttpURLConnection(url) {
+    private open class StubConnection(
+        url: URL, private val status: Int,
+        private val response: String = when {
+            url.path.endsWith("/snapshot") -> SNAPSHOT
+            url.path.endsWith("/settings") -> SETTINGS
+            url.path.endsWith("/health") -> """{"ok":true,"app":"mana-moe-daemon"}"""
+            else -> """{"ok":true}"""
+        },
+    ) : HttpURLConnection(url) {
+        val sent = ByteArrayOutputStream()
         override fun connect() = Unit
         override fun disconnect() = Unit
         override fun usingProxy() = false
         override fun getResponseCode() = status
-        override fun getInputStream() = "{}".byteInputStream()
-        override fun getOutputStream() = ByteArrayOutputStream()
+        override fun getInputStream() = response.byteInputStream()
+        override fun getOutputStream() = sent
+        override fun setRequestMethod(method: String) { this.method = method }
+    }
+
+    companion object {
+        const val SNAPSHOT = """{"schema_version":1,"generated_at":10,"daemon":{"status":"running","stale":false},"quotas":[]}"""
+        const val SETTINGS = """{"ntfy":{"mode":"always"},"rules":{"quota_drop_step_percent":12}}"""
     }
 
     @Test
@@ -44,7 +64,7 @@ class ManaContractTest {
         assertEquals(NtfyMode.OFF, DaemonSettings().ntfyMode)
         assertEquals(NtfyMode.OFF, DaemonHealth().ntfyMode)
         assertFalse(DaemonHealth().ntfyEnabled)
-        assertFalse(ManaJson.parseSnapshot("{}").daemon.ntfyEnabled)
+        assertFalse(ManaJson.parseSnapshot(SNAPSHOT).daemon.ntfyEnabled)
         val demo = DemoSnapshotFactory.create().daemon
         assertEquals(NtfyMode.ALWAYS, demo.ntfyMode)
         assertTrue(demo.ntfyEnabled)
@@ -106,6 +126,180 @@ class ManaContractTest {
         val remote = config.copy(primaryBaseUrl = " https://relay.invalid/ ")
         assertTrue(api.registerFcmToken(remote, "test", "device").isFailure)
         assertEquals("https://relay.invalid/api/v1/fcm/register", attempts.single().url.toString())
+    }
+
+    @Test
+    fun clientIdIsSharedByHeartbeatAndActualFcmRegistration() {
+        val requests = mutableListOf<StubConnection>()
+        val api = ManaApiClient(
+            clientId = "mana-android-test",
+            openConnection = { url ->
+                val conn = if (url.path.endsWith("/register")) {
+                    StubConnection(url, 200, """{"ok":true,"fcm_enabled":false,"registered_devices":2}""")
+                } else StubConnection(url, 200)
+                requests.add(conn)
+                conn
+            },
+        )
+        val config = LocalAppConfig(primaryBaseUrl = "https://relay.invalid")
+        assertTrue(api.syncSnapshot(config, 0L).snapshot != null)
+        val reg = api.registerFcmToken(config, "token", "device").getOrThrow()
+        assertFalse(reg.ready)
+        assertEquals("服务端未启用 FCM", reg.message)
+        val ids = requests.filter { it.requestMethod == "POST" }.map { JSONObject(it.sent.toString()).getString("client_id") }
+        assertEquals(listOf("mana-android-test", "mana-android-test"), ids)
+        val invalid = ManaApiClient(openConnection = { StubConnection(it, 200, """{"ok":false,"fcm_enabled":true}""") })
+        assertTrue(invalid.registerFcmToken(config, "token", "device").isFailure)
+    }
+
+    @Test
+    fun legacyUnsafeUrlsAndUnconfirmedNetworksNeverReceiveCredentials() {
+        val config = LocalAppConfig(
+            primaryBaseUrl = "http://relay.invalid",
+            lanBaseUrl = "http://192.168.0.5",
+            bearerToken = "secret",
+            ntfyTopicUrl = "http://ntfy.invalid/topic",
+            ntfyToken = "different",
+            allowCleartextLan = true,
+        )
+        val api = ManaApiClient(openConnection = { throw AssertionError("unexpected connection to $it") })
+        assertTrue(api.orderedCandidates(config).isEmpty())
+        assertTrue(api.syncSnapshot(config, 0L).snapshot == null)
+        assertTrue(api.fetchRemoteSettings(config).isFailure)
+        assertTrue(api.registerFcmToken(config, "test", "device").isFailure)
+        assertTrue(api.fetchNtfyFallbackEvents(config, 0L).isFailure)
+        assertTrue(api.testConnection(config).contains("确认"))
+    }
+
+    @Test
+    fun httpsSuppressesCleartextAndLanProbesDoNotCarryTokens() {
+        val probes = mutableListOf<StubConnection>()
+        var authorized = true
+        val api = ManaApiClient(
+            openConnection = { StubConnection(it, 200) },
+            lanAllowed = { authorized },
+            openLan = { url, _ ->
+                StubConnection(url, 200, """{"ok":true,"app":"other"}""").also { probes.add(it) }
+            }
+        )
+        val config = LocalAppConfig(
+            lanBaseUrl = "http://192.168.0.5", primaryBaseUrl = "https://relay.invalid",
+            allowCleartextLan = true, bearerToken = "token",
+        )
+        repeat(3) { assertEquals("远程服务", api.syncSnapshot(config, 0L).sourceLabel) }
+        assertTrue(probes.isEmpty())
+        val lanOnly = config.copy(primaryBaseUrl = "")
+        assertNull(api.syncSnapshot(lanOnly, 0L).snapshot)
+        assertEquals("/api/v1/health", probes.single().url.path)
+        assertNull(probes.single().getRequestProperty("Authorization"))
+        authorized = false
+        assertTrue(api.orderedCandidates(lanOnly).isEmpty())
+    }
+
+    @Test
+    fun changingNetworksDuringHealthProbePreventsAuthenticatedRequest() {
+        var allowed = true
+        val probes = mutableListOf<StubConnection>()
+        val config = LocalAppConfig(lanBaseUrl = "http://192.168.0.5", allowCleartextLan = true, bearerToken = "test")
+        val api = ManaApiClient(
+            lanAllowed = { allowed },
+            openConnection = { throw AssertionError("must use authorized network") },
+            openLan = { url, _ ->
+                allowed = false
+                StubConnection(url, 200).also { probes.add(it) }
+            },
+        )
+        assertNull(api.syncSnapshot(config, 0L).snapshot)
+        assertEquals("/api/v1/health", probes.single().url.path)
+        assertNull(probes.single().getRequestProperty("Authorization"))
+    }
+
+    @Test
+    fun relayPatchCarriesOnlyTheChangedFieldAndAnIdempotencyKey() {
+        val requests = mutableListOf<StubConnection>()
+        val api = ManaApiClient(openConnection = { url ->
+            val body = if (url.path.endsWith("/health")) """{"app":"mana-moe-relay","ok":true}""" else SETTINGS
+            StubConnection(url, 200, body).also { requests.add(it) }
+        })
+        val config = LocalAppConfig(primaryBaseUrl = "https://relay.invalid")
+        val before = ManaJson.parseSettings(SETTINGS)
+        val result = api.patchRemoteSettings(config, before, before.copy(radarNotificationsEnabled = false)).getOrThrow()
+        assertEquals(Endpoint.RELAY, result.endpoint)
+        assertEquals("已提交至中继，等待电脑同步", result.message("已执行"))
+        val patch = requests.single { it.requestMethod == "PATCH" }
+        val payload = JSONObject(patch.sent.toString())
+        assertEquals(listOf("rules"), payload.keys().asSequence().toList())
+        assertEquals(listOf("radar_notifications_enabled"), payload.getJSONObject("rules").keys().asSequence().toList())
+        assertFalse(patch.getRequestProperty("Idempotency-Key").isNullOrBlank())
+    }
+
+    @Test
+    fun ambiguousLanWriteIsNeverReplayedOnRelay() {
+        val attempts = mutableListOf<URL>()
+        val api = ManaApiClient(openConnection = { url ->
+            attempts += url
+            if (url.path.endsWith("/test-push")) object : StubConnection(url, 200) {
+                override fun getResponseCode(): Int {
+                    assertTrue(sent.size() > 0)
+                    throw SocketTimeoutException()
+                }
+            } else StubConnection(url, 200)
+        })
+        val config = LocalAppConfig(lanBaseUrl = "https://lan.invalid", primaryBaseUrl = "https://relay.invalid")
+        assertTrue(api.triggerTestPush(config).isFailure)
+        assertEquals(listOf("lan.invalid", "lan.invalid"), attempts.map { it.host })
+    }
+
+    @Test
+    fun failedReadOnlyLanProbeCanFallBackToRelayBeforeSendingAnyWrite() {
+        val attempts = mutableListOf<StubConnection>()
+        val api = ManaApiClient(openConnection = { url ->
+            val conn = when {
+                url.host == "lan.invalid" -> StubConnection(url, 503)
+                url.path.endsWith("/health") -> StubConnection(url, 200, """{"app":"mana-moe-relay","ok":true}""")
+                else -> StubConnection(url, 200)
+            }
+            attempts.add(conn)
+            conn
+        })
+        val config = LocalAppConfig(lanBaseUrl = "https://lan.invalid", primaryBaseUrl = "https://relay.invalid")
+        val req = ManualCalibrationRequest("bucket", "quota", "AI", 300, 45.0, null)
+        val result = api.ingestManualCalibration(config, req, "existing-request").getOrThrow()
+        assertEquals(Endpoint.RELAY, result.endpoint)
+        val write = attempts.single { it.requestMethod == "POST" }
+        assertEquals("relay.invalid", write.url.host)
+        assertEquals("existing-request", write.getRequestProperty("Idempotency-Key"))
+    }
+
+    @Test
+    fun offlineDaemonStillPollsNtfyAndSkipsHeartbeat() {
+        val requests = mutableListOf<URL>()
+        val api = ManaApiClient(openConnection = { url ->
+            requests += url
+            if (url.host == "ntfy.invalid") {
+                StubConnection(url, 200, """{"event":"message","id":"transport","time":12,"event_id":"business"}""")
+            } else StubConnection(url, 200, SNAPSHOT.replace("running", "pc_offline"))
+        })
+        val config = LocalAppConfig(primaryBaseUrl = "https://relay.invalid", ntfyTopicUrl = "https://ntfy.invalid/topic")
+        val result = api.syncSnapshot(config, 4L)
+        assertNull(result.snapshot)
+        assertNull(result.rawSnapshotJson)
+        assertTrue(result.errorMessage!!.contains("离线"))
+        assertEquals("business", result.fallbackNtfyEvents.single().eventId)
+        assertEquals(listOf("/api/v1/snapshot", "/topic/json"), requests.map { it.path })
+        assertFalse(result.retryable)
+        val failing = ManaApiClient(openConnection = { StubConnection(it, 503) })
+        assertTrue(failing.syncSnapshot(config, 0L).retryable)
+        val unauthorized = ManaApiClient(openConnection = { StubConnection(it, 401) })
+        assertFalse(unauthorized.syncSnapshot(config, 0L).retryable)
+    }
+
+    @Test
+    fun responseLimitCountsBytesWithoutDependingOnContentLength() {
+        assertEquals(MAX_RESPONSE_BYTES, readResponse(ByteArray(MAX_RESPONSE_BYTES).inputStream()).length)
+        assertThrows(IllegalArgumentException::class.java) {
+            readResponse(ByteArray(MAX_RESPONSE_BYTES + 1).inputStream())
+        }
     }
 
     @Test
@@ -254,10 +448,12 @@ class ManaContractTest {
 
     @Test
     fun settingsPatchSerializesNtfyModeCleanly() {
+        val previous = ManaJson.parseSettings(SETTINGS)
         val json = ManaJson.buildSettingsPatchJson(
-            DaemonSettings(ntfyMode = NtfyMode.OFF, fallbackTimeoutSeconds = 240)
+            previous, previous.copy(ntfyMode = NtfyMode.OFF, fallbackTimeoutSeconds = 240),
         )
         val obj = JSONObject(json)
+        assertFalse(obj.has("rules"))
         assertEquals("off", obj.getJSONObject("ntfy").getString("mode"))
         assertEquals(240, obj.getJSONObject("ntfy").getInt("fallback_timeout_seconds"))
     }

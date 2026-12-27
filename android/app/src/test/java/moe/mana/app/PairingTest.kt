@@ -1,5 +1,6 @@
 package moe.mana.app
 
+import moe.mana.app.model.LocalAppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -7,7 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PairingTest {
-    private val base = "manamoe://pair?v=1&lan=http%3A%2F%2F192.0.2.5%3A18745"
+    private val base = "manamoe://pair?v=1&lan=http%3A%2F%2F192.168.0.5%3A18745"
     private val valid = "$base&token=secret"
 
     private fun reject(link: String) {
@@ -21,7 +22,7 @@ class PairingTest {
         val parsed = Pairing.parse(
             "$base&remote=https%3A%2F%2Fexample.org%2Fapi&token=a%2Bb%3D%26%252B&name=+%E5%AE%B6+PC%20",
         )
-        assertEquals("http://192.0.2.5:18745", parsed.lan)
+        assertEquals("http://192.168.0.5:18745", parsed.lan)
         assertEquals("https://example.org/api", parsed.remote)
         assertEquals("a+b=&%2B", parsed.token)
         assertEquals("家 PC", parsed.name)
@@ -30,7 +31,7 @@ class PairingTest {
 
     @Test
     fun acceptsMissingOrEmptyRemoteAndName() {
-        val expected = Pairing("http://192.0.2.5:18745", "", "secret", "")
+        val expected = Pairing("http://192.168.0.5:18745", "", "secret", "")
         assertEquals(expected, Pairing.parse(valid))
         assertEquals(expected, Pairing.parse("$valid&remote=&name="))
     }
@@ -57,6 +58,51 @@ class PairingTest {
             "https://user@host", "https://host%23frag", "https://host%3Fq=x", "http://host%0D%0A").forEach {
             reject("manamoe://pair?v=1&token=secret&lan=$it")
             reject("$valid&remote=$it")
+        }
+    }
+
+    @Test
+    fun cleartextIsLimitedToLoopbackOrPrivateLanLiterals() {
+        listOf("localhost", "127.0.0.1", "127.1.2.3", "[::1]", "[0:0:0:0:0:0:0:1]").forEach {
+            assertTrue(it, Pairing.isLoopback("http://$it:18745"))
+            assertTrue(it, Pairing.isValidUrl("http://$it"))
+        }
+        listOf("10.0.0.1", "172.16.0.1", "172.31.255.254", "192.168.0.5", "[fd00::1]").forEach {
+            val url = "http://$it:18745"
+            assertFalse(it, Pairing.isLoopback(url))
+            assertFalse(it, Pairing.isValidUrl(url))
+            assertTrue(it, Pairing.isValidUrl(url, lan = true))
+        }
+        listOf("localhost.example.org", "pc.local", "172.15.0.1", "172.32.0.1", "192.0.2.5",
+            "010.0.0.1", "127.1", "127.0.0.1.example.org", "[2001:db8::1]").forEach {
+            assertFalse(it, Pairing.isValidUrl("http://$it", lan = true))
+        }
+        reject(valid.replace("192.168.0.5", "192.0.2.5"))
+        reject("$valid&remote=http://192.168.0.5")
+    }
+
+    @Test
+    fun manualConfigurationUsesTheSameAddressRulesAndAllowsDisconnectedProfiles() {
+        Pairing.validateConfig(LocalAppConfig())
+        val config = LocalAppConfig(
+            primaryBaseUrl = " https://relay.example.org/proxy/ ",
+            lanBaseUrl = "http://192.168.0.5",
+            ntfyTopicUrl = "http://localhost/topic",
+        )
+        assertFalse(config.allowCleartextLan)
+        Pairing.validateConfig(config)
+        listOf(
+            config.copy(primaryBaseUrl = "http://relay.example.org"),
+            config.copy(lanBaseUrl = "http://pc.local"),
+            config.copy(ntfyTopicUrl = "http://192.168.0.5/topic"),
+            config.copy(ntfyTopicUrl = "https://user:secret@example.org/topic"),
+            config.copy(primaryBaseUrl = "https://relay.example.org?token=secret"),
+            config.copy(lanBaseUrl = "https://pc.local/#secret"),
+            config.copy(bearerToken = "secret\nvalue"),
+            config.copy(ntfyToken = "secret\rvalue"),
+        ).forEach {
+            val error = assertThrows(IllegalArgumentException::class.java) { Pairing.validateConfig(it) }
+            assertFalse(error.message.orEmpty().contains("secret"))
         }
     }
 

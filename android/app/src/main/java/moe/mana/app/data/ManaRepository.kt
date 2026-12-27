@@ -2,28 +2,54 @@ package moe.mana.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import moe.mana.app.Pairing
 import moe.mana.app.model.DaemonSettings
 import moe.mana.app.model.LocalAppConfig
 import moe.mana.app.model.ManaEvent
 import moe.mana.app.model.ManaJson
 import moe.mana.app.model.ManaSnapshot
 import moe.mana.app.model.ManualCalibrationRequest
+import moe.mana.app.notify.ManaNotifier
+import moe.mana.app.widget.ManaWidgetUpdater
+import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.charset.StandardCharsets
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.max
 
-class ConfigStore(context: Context) {
-    private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+class ConfigStore internal constructor(private val prefs: SharedPreferences) {
+    constructor(context: Context) : this(context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE))
 
-    fun loadConfig(): LocalAppConfig = LocalAppConfig(
+    fun clientId(): String = synchronized(lock) {
+        prefs.getString(KEY_CLIENT_ID, null)?.takeIf { it.isNotBlank() } ?: run {
+            val id = "mana-android-${UUID.randomUUID()}"
+            prefs.edit().putString(KEY_CLIENT_ID, id).apply()
+            id
+        }
+    }
+
+    fun withCurrentBinding(revision: Long, action: () -> Unit): Boolean = synchronized(lock) {
+        if (!isCurrent(revision)) return false
+        action()
+        true
+    }
+
+    fun isCurrent(revision: Long): Boolean = prefs.getLong(KEY_REVISION, 0L) == revision
+
+    fun loadConfig(): LocalAppConfig = synchronized(lock) { readConfig() }
+
+    private fun readConfig() = LocalAppConfig(
+        pairingRevision = prefs.getLong(KEY_REVISION, 0L),
+        allowCleartextLan = prefs.getBoolean(KEY_ALLOW_HTTP_LAN, false),
         primaryBaseUrl = prefs.getString(KEY_PRIMARY_URL, DEFAULT_PRIMARY_URL) ?: DEFAULT_PRIMARY_URL,
         lanBaseUrl = prefs.getString(KEY_LAN_URL, "") ?: "",
         bearerToken = prefs.getString(KEY_BEARER_TOKEN, "") ?: "",
@@ -38,13 +64,51 @@ class ConfigStore(context: Context) {
         localNotificationsEnabled = prefs.getBoolean(KEY_LOCAL_NOTIF, true),
     )
 
-    fun saveConfig(config: LocalAppConfig) {
+    // All ConfigStore instances share this lock, including WorkManager and FCM.
+    fun saveConfig(config: LocalAppConfig, rebind: Boolean = false): LocalAppConfig = synchronized(lock) {
+        val previous = readConfig()
+        val next = config.copy(
+            primaryBaseUrl = config.primaryBaseUrl.trim().trimEnd('/'),
+            lanBaseUrl = config.lanBaseUrl.trim().trimEnd('/'),
+            bearerToken = config.bearerToken.trim(),
+            ntfyTopicUrl = config.ntfyTopicUrl.trim().trimEnd('/'),
+            ntfyToken = config.ntfyToken.trim(),
+        )
+        Pairing.validateConfig(next)
+        val changed = rebind || previous.primaryBaseUrl != next.primaryBaseUrl ||
+            previous.lanBaseUrl != next.lanBaseUrl || previous.bearerToken != next.bearerToken ||
+            previous.ntfyTopicUrl != next.ntfyTopicUrl || previous.ntfyToken != next.ntfyToken
+        val editor = prefs.edit()
+            .putString(KEY_PRIMARY_URL, next.primaryBaseUrl)
+            .putString(KEY_LAN_URL, next.lanBaseUrl)
+            .putString(KEY_BEARER_TOKEN, next.bearerToken)
+            .putString(KEY_NTFY_URL, next.ntfyTopicUrl)
+            .putString(KEY_NTFY_TOKEN, next.ntfyToken)
+            .putBoolean(KEY_ALLOW_HTTP_LAN, next.allowCleartextLan)
+        if (changed || previous.allowCleartextLan != next.allowCleartextLan) {
+            editor.putLong(KEY_REVISION, previous.pairingRevision + 1L)
+        }
+        if (changed) {
+            parsedCache = null
+            editor.remove(KEY_CACHED_SNAPSHOT).remove(KEY_LAST_SYNC_AT).remove(KEY_LAST_SYNC_SOURCE)
+                .remove(KEY_OFFLINE).remove(KEY_NTFY_SINCE).remove(KEY_LAST_READ_EVENT_AT)
+                .remove(KEY_NOTIFIED_EVENT_ORDER).remove(KEY_NOTIFIED_EVENT_IDS)
+                .remove(KEY_FCM_REGISTERED_AT).remove(KEY_FCM_ENABLED).remove(KEY_FCM_DEVICES)
+            if (!previous.hasCompanionServer() && next.hasCompanionServer()) {
+                val local = pending(previous)
+                if (local.isNotEmpty()) {
+                    val merged = (pending(next) + local).associateBy { it.request.bucketId }.values
+                    editor.putString(next.pendingKey(), encodePending(merged)).remove(previous.pendingKey())
+                }
+            }
+        }
+        editor.apply()
+        readConfig()
+    }
+
+    // Never write connection fields here, even when a text field has an unsaved draft.
+    fun savePreferences(config: LocalAppConfig): LocalAppConfig = synchronized(lock) {
         prefs.edit()
-            .putString(KEY_PRIMARY_URL, config.primaryBaseUrl.trim().trimEnd('/'))
-            .putString(KEY_LAN_URL, config.lanBaseUrl.trim().trimEnd('/'))
-            .putString(KEY_BEARER_TOKEN, config.bearerToken.trim())
-            .putString(KEY_NTFY_URL, config.ntfyTopicUrl.trim().trimEnd('/'))
-            .putString(KEY_NTFY_TOKEN, config.ntfyToken.trim())
             .putBoolean(KEY_NTFY_FALLBACK_POLL, config.ntfyFallbackPollEnabled)
             .putInt(KEY_FG_POLL_SEC, config.foregroundPollSeconds.coerceIn(2, 60))
             .putInt(KEY_BG_SYNC_MIN, config.backgroundSyncMinutes.coerceIn(15, 120))
@@ -53,20 +117,66 @@ class ConfigStore(context: Context) {
             .putBoolean(KEY_LIQUID_GLASS, config.liquidGlassEnabled)
             .putBoolean(KEY_LOCAL_NOTIF, config.localNotificationsEnabled)
             .apply()
+        readConfig()
     }
 
     fun loadCachedSnapshot(): ManaSnapshot? {
-        val raw = prefs.getString(KEY_CACHED_SNAPSHOT, null) ?: return null
-        return runCatching { ManaJson.parseSnapshot(raw) }.getOrNull()
+        val (raw, offline, edits) = synchronized(lock) {
+            Triple(prefs.getString(KEY_CACHED_SNAPSHOT, null), prefs.getBoolean(KEY_OFFLINE, false), pending(readConfig()))
+        }
+        // Both widget sizes and the foreground can use the result of the network parse.
+        val cached = raw?.let {
+            parsedCache?.takeIf { entry -> entry.first === raw }?.second
+                ?: runCatching { ManaJson.parseSnapshot(it) }.getOrNull()
+        }
+        if (cached == null && edits.isEmpty()) return null
+        val base = cached ?: ManaSnapshot()
+        val snapshot = if (offline) base.copy(daemon = base.daemon.copy(stale = true)) else base
+        return edits.fold(snapshot) { previous, edit -> edit.overlay(previous) }
     }
 
-    fun saveCachedSnapshot(rawJson: String, sourceLabel: String) {
-        prefs.edit()
-            .putString(KEY_CACHED_SNAPSHOT, rawJson)
-            .putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis() / 1000L)
-            .putString(KEY_LAST_SYNC_SOURCE, sourceLabel)
-            .apply()
+    internal fun recordSync(revision: Long, outcome: SyncOutcome): Boolean = withCurrentBinding(revision) {
+        val raw = outcome.rawSnapshotJson
+        val snapshot = outcome.snapshot
+        val fresh = snapshot != null && !snapshot.isOffline && raw != null
+        val editor = prefs.edit().putString(KEY_LAST_SYNC_SOURCE, outcome.sourceLabel).putBoolean(KEY_OFFLINE, !fresh)
+        if (fresh) {
+            parsedCache = raw to snapshot
+            editor.putString(KEY_CACHED_SNAPSHOT, raw)
+                .putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis() / 1000L)
+        }
+        editor.apply()
     }
+
+    internal fun pending(config: LocalAppConfig): List<PendingCalibration> = synchronized(lock) {
+        val raw = prefs.getString(config.pendingKey(), null) ?: return emptyList()
+        val array = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
+        (0 until array.length()).mapNotNull { index ->
+            runCatching { PendingCalibration.decode(array.getJSONObject(index)) }.getOrNull()
+        }
+    }
+
+    private fun encodePending(edits: Collection<PendingCalibration>) = JSONArray(edits.map { it.encode() }).toString()
+
+    internal fun stage(config: LocalAppConfig, edit: PendingCalibration) = withCurrentBinding(config.pairingRevision) {
+        val previous = pending(config)
+        val old = previous.find { it.request.bucketId == edit.request.bucketId }
+        val request = edit.request.copy(aiCreditsRemaining = edit.request.aiCreditsRemaining ?: old?.request?.aiCreditsRemaining)
+        val next = previous.filterNot { it == old } + edit.copy(request = request)
+        prefs.edit().putString(config.pendingKey(), encodePending(next)).apply()
+    }
+
+    internal fun updatePending(config: LocalAppConfig, requestId: String, remove: Boolean) =
+        withCurrentBinding(config.pairingRevision) {
+            val next = pending(config).mapNotNull {
+                when {
+                    it.requestId != requestId -> it
+                    remove -> null
+                    else -> it.copy(awaitingConfirmation = true)
+                }
+            }
+            prefs.edit().putString(config.pendingKey(), encodePending(next)).apply()
+        }
 
     fun lastSyncAt(): Long = prefs.getLong(KEY_LAST_SYNC_AT, 0L)
     fun lastSyncSource(): String = prefs.getString(KEY_LAST_SYNC_SOURCE, "none") ?: "none"
@@ -102,16 +212,16 @@ class ConfigStore(context: Context) {
             ?: emptyList()
     }
 
-    fun recordNotifiedEventIds(newIds: Collection<String>) {
+    fun recordNotifiedEventIds(newIds: Collection<String>): Boolean {
         val cleanNew = newIds.map { it.trim() }.filter { it.isNotEmpty() }
-        if (cleanNew.isEmpty()) return
-        val existing = loadOrderedNotifiedEventIds().toMutableList()
+        if (cleanNew.isEmpty()) return true
+        val existing = loadOrderedNotifiedEventIds().toMutableSet()
         for (id in cleanNew) {
             existing.remove(id)
             existing.add(id)
         }
-        val trimmed = existing.takeLast(500)
-        prefs.edit()
+        val trimmed = existing.toList().takeLast(500)
+        return prefs.edit()
             .putString(KEY_NOTIFIED_EVENT_ORDER, trimmed.joinToString("\n"))
             .remove(KEY_NOTIFIED_EVENT_IDS)
             .commit()
@@ -131,23 +241,42 @@ class ConfigStore(context: Context) {
 
     fun loadFcmToken(): String = prefs.getString(KEY_FCM_TOKEN, "") ?: ""
 
-    fun saveFcmToken(token: String) {
+    fun saveFcmToken(token: String) = synchronized(lock) {
         val clean = token.trim()
-        val prev = loadFcmToken()
-        val editor = prefs.edit().putString(KEY_FCM_TOKEN, clean)
-        if (clean != prev) {
-            editor.putLong(KEY_FCM_REGISTERED_AT, 0L)
+        if (loadFcmToken() != clean) {
+            prefs.edit().putString(KEY_FCM_TOKEN, clean)
+                .remove(KEY_FCM_REGISTERED_AT).remove(KEY_FCM_ENABLED).remove(KEY_FCM_DEVICES).apply()
         }
-        editor.apply()
     }
 
-    fun loadFcmRegisteredAt(): Long = prefs.getLong(KEY_FCM_REGISTERED_AT, 0L)
+    fun loadFcmRegistration(): FcmRegistration? = synchronized(lock) {
+        val at = prefs.getLong(KEY_FCM_REGISTERED_AT, 0L)
+        if (at <= 0 || !prefs.contains(KEY_FCM_ENABLED) || loadFcmToken().isBlank()) return null
+        FcmRegistration(prefs.getBoolean(KEY_FCM_ENABLED, false), prefs.getInt(KEY_FCM_DEVICES, 0), at)
+    }
 
-    fun saveFcmRegisteredAt(epochSeconds: Long) {
-        prefs.edit().putLong(KEY_FCM_REGISTERED_AT, epochSeconds).apply()
+    internal fun saveFcmRegistration(revision: Long, token: String, result: FcmRegistration?) = synchronized(lock) {
+        if (!isCurrent(revision) || token != loadFcmToken()) return@synchronized false
+        val editor = prefs.edit()
+        if (result == null) {
+            editor.remove(KEY_FCM_REGISTERED_AT).remove(KEY_FCM_ENABLED).remove(KEY_FCM_DEVICES)
+        } else {
+            editor.putLong(KEY_FCM_REGISTERED_AT, result.registeredAt).putBoolean(KEY_FCM_ENABLED, result.enabled)
+                .putInt(KEY_FCM_DEVICES, result.devices)
+        }
+        editor.apply()
+        true
     }
 
     companion object {
+        private val lock = Any()
+        @Volatile private var parsedCache: Pair<String, ManaSnapshot>? = null
+        private const val KEY_CLIENT_ID = "client_id"
+        private const val KEY_REVISION = "pairing_revision"
+        private const val KEY_ALLOW_HTTP_LAN = "allow_cleartext_lan"
+        private const val KEY_OFFLINE = "snapshot_offline"
+        private const val KEY_FCM_ENABLED = "fcm_enabled"
+        private const val KEY_FCM_DEVICES = "fcm_devices"
         private const val PREF_NAME = "mana_moe_private_prefs"
         private const val DEFAULT_PRIMARY_URL = ""
         private const val KEY_PRIMARY_URL = "primary_base_url"
@@ -176,16 +305,62 @@ class ConfigStore(context: Context) {
 }
 
 data class SyncOutcome(
-    val snapshot: ManaSnapshot?,
-    val rawSnapshotJson: String?,
-    val fallbackNtfyEvents: List<ManaEvent>,
-    val sourceLabel: String,
-    val errorMessage: String?,
+    val snapshot: ManaSnapshot? = null,
+    val rawSnapshotJson: String? = null,
+    val fallbackNtfyEvents: List<ManaEvent> = emptyList(),
+    val sourceLabel: String = "离线缓存",
+    val errorMessage: String? = null,
+    val retryable: Boolean = false,
+    val calibrationMessage: String? = null,
 )
 
+enum class Endpoint { LAN, RELAY }
+
+data class WriteResult<T>(val endpoint: Endpoint, val value: T) {
+    fun message(lanSuccess: String): String =
+        if (endpoint == Endpoint.RELAY) "已提交至中继，等待电脑同步" else lanSuccess
+}
+
+data class FcmRegistration(val enabled: Boolean, val devices: Int, val registeredAt: Long) {
+    val ready: Boolean get() = registeredAt > 0L && enabled
+    val message: String get() = when {
+        ready -> "云中继 FCM 已就绪（已注册 $devices 台设备）"
+        !enabled -> "服务端未启用 FCM"
+        else -> "FCM 等待注册"
+    }
+}
+
+private class HttpFailure(val code: Int) : IOException("HTTP $code")
+private class UnconfirmedWrite : IOException("发送后未收到确认，请核对结果，未自动转发")
+internal fun Throwable.isRetryable(): Boolean = when (this) {
+    is HttpFailure -> code == 408 || code == 429 || code in 500..599
+    is UnconfirmedWrite -> false
+    else -> this is IOException
+}
+
+internal const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+
+internal fun readResponse(stream: InputStream): String {
+    val bytes = ByteArrayOutputStream()
+    val buffer = ByteArray(8192)
+    while (true) {
+        val count = stream.read(buffer)
+        if (count < 0) break
+        require(bytes.size() + count <= MAX_RESPONSE_BYTES) { "响应超过 2 MiB" }
+        bytes.write(buffer, 0, count)
+    }
+    return bytes.toString(StandardCharsets.UTF_8.name())
+}
+
 class ManaApiClient(
-    private val openConnection: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+    private val openConnection: (URL) -> HttpURLConnection = {
+        (if (it.protocol == "http") it.openConnection(java.net.Proxy.NO_PROXY) else it.openConnection()) as HttpURLConnection
+    },
     private val clockMs: () -> Long = System::currentTimeMillis,
+    private val clientId: String = "mana-android-${UUID.randomUUID()}",
+    private val lanAllowed: (LocalAppConfig) -> Boolean = { false },
+    private val openLan: (URL, Long) -> HttpURLConnection = { _, _ -> error("未确认当前局域网") },
+    private val isCurrent: (Long) -> Boolean = { true },
 ) {
     @Volatile private var preferredBase: String? = null
     @Volatile private var lastLanProbeAtMs: Long = 0L
@@ -196,246 +371,316 @@ class ManaApiClient(
     ): List<Pair<String, String>> = buildList {
         val lan = config.lanBaseUrl.trim().trimEnd('/')
         val remote = config.primaryBaseUrl.trim().trimEnd('/')
-        if (lan.isNotBlank()) add("局域网" to lan)
-        if (remote.isNotBlank() && remote != lan) {
+        val cleartext = lan.isCleartextLan()
+        if (Pairing.isValidUrl(lan, lan = true) && (!cleartext || config.allowCleartextLan && lanAllowed(config))) {
+            add("局域网" to lan)
+        }
+        if (remote != lan && Pairing.isValidUrl(remote)) {
             add("远程服务" to remote)
-            if (size == 2 && preferredBase == remote && nowMs - lastLanProbeAtMs in 0L until 60_000L) reverse()
+            // Even a confirmed HTTP LAN is fallback-only when HTTPS is available.
+            if (size == 2 && (cleartext || preferredBase == remote && nowMs - lastLanProbeAtMs in 0L until 60_000L)) {
+                reverse()
+            }
         }
     }
 
-    private fun requestCompanion(
+    private fun request(
         config: LocalAppConfig,
         base: String,
         path: String,
         method: String = "GET",
+        token: String = config.bearerToken,
         bodyJson: String? = null,
+        requestId: String? = null,
     ): Pair<Int, String> {
-        val remote = config.primaryBaseUrl.trim().trimEnd('/')
-        val probeLan = remote.isNotBlank() && base != remote
-        if (probeLan) lastLanProbeAtMs = clockMs()
-        val response = request(
-            "$base/api/v1/$path", method, config.bearerToken, bodyJson,
-            connectTimeoutMs = if (probeLan) 1_500 else 5_000,
-            readTimeoutMs = if (probeLan) 4_000 else 8_000,
-        )
-        if (response.first in 200..299) preferredBase = base
-        return response
-    }
-
-    private fun request(
-        urlStr: String,
-        method: String = "GET",
-        bearerToken: String = "",
-        bodyJson: String? = null,
-        connectTimeoutMs: Int = 5_000,
-        readTimeoutMs: Int = 8_000,
-    ): Pair<Int, String> {
-        val conn = openConnection(URL(urlStr)).apply {
-            requestMethod = method
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            instanceFollowRedirects = false
-            setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "ManaMoeAndroid/${moe.mana.app.BuildConfig.VERSION_NAME}")
-            if (bearerToken.isNotBlank()) {
-                setRequestProperty("Authorization", "Bearer $bearerToken")
-            }
-            if (bodyJson != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            }
-        }
+        val revision = config.pairingRevision
+        check(isCurrent(revision)) { "配对已变更" }
+        val lan = base == config.lanBaseUrl.trim().trimEnd('/')
+        val probeLan = lan && config.primaryBaseUrl.isNotBlank()
+        val directNtfy = path.startsWith("/json?")
+        val url = URL(base + path)
+        val conn = if (base.isCleartextLan()) {
+            check(lan && !directNtfy && config.allowCleartextLan && lanAllowed(config)) { "请先确认当前局域网" }
+            openLan(url, revision)
+        } else openConnection(url)
         try {
+            conn.apply {
+                requestMethod = method
+                connectTimeout = if (directNtfy) 6_000 else if (probeLan) 1_500 else 5_000
+                readTimeout = if (directNtfy) 10_000 else if (probeLan) 4_000 else 8_000
+                instanceFollowRedirects = false
+                useCaches = false
+                setRequestProperty("Accept", "application/json")
+                setRequestProperty("User-Agent", "ManaMoeAndroid/${moe.mana.app.BuildConfig.VERSION_NAME}")
+                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
+                if (requestId != null) setRequestProperty("Idempotency-Key", requestId)
+            }
             if (bodyJson != null) {
-                conn.outputStream.use { out ->
-                    out.write(bodyJson.toByteArray(StandardCharsets.UTF_8))
-                }
+                val bytes = bodyJson.toByteArray(StandardCharsets.UTF_8)
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.setFixedLengthStreamingMode(bytes.size)
+                conn.outputStream.use { it.write(bytes) }
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.use { s ->
-                BufferedReader(InputStreamReader(s, StandardCharsets.UTF_8)).readText()
-            } ?: ""
+            val body = stream?.use(::readResponse).orEmpty()
             return code to body
         } finally {
             conn.disconnect()
         }
     }
 
+    private fun health(config: LocalAppConfig, base: String): Endpoint {
+        val (code, body) = request(config, base, "/api/v1/health", token = "")
+        if (code != 200) throw HttpFailure(code)
+        val info = JSONObject(body)
+        require(info.opt("ok") == true) { "伴侣服务未就绪" }
+        return when (info.optString("app")) {
+            "mana-moe-daemon" -> Endpoint.LAN
+            "mana-moe-relay" -> {
+                require(!base.isCleartextLan()) { "明文局域网地址不是 PC 伴侣" }
+                Endpoint.RELAY
+            }
+            else -> error("无法识别伴侣服务")
+        }
+    }
+
+    private fun readCompanion(config: LocalAppConfig, base: String, path: String): String {
+        if (base != config.primaryBaseUrl.trim().trimEnd('/')) lastLanProbeAtMs = clockMs()
+        if (base.isCleartextLan()) health(config, base)
+        val (code, body) = request(config, base, "/api/v1/$path")
+        if (code != 200) throw HttpFailure(code)
+        preferredBase = base
+        return body
+    }
+
     fun syncSnapshot(config: LocalAppConfig, ntfySinceEpoch: Long): SyncOutcome {
         val candidates = orderedCandidates(config)
-        var lastError: String? = null
-
+        var lastError: String? = if (candidates.isEmpty() && config.hasCompanionServer()) {
+            "没有可用的安全地址，请检查 HTTPS 或在设置中重新确认当前局域网"
+        } else null
+        var retryable = false
+        var offline: String? = null
         for ((label, base) in candidates) {
             try {
-                val (code, body) = requestCompanion(config, base, "snapshot")
-                if (code == 200) {
-                    val snapshot = ManaJson.parseSnapshot(body)
-                    // Best-effort heartbeat so PC daemon knows phone is alive when ntfy mode == fallback
-                    runCatching {
-                        requestCompanion(
-                            config, base, "client/heartbeat", "POST",
-                            JSONObject().put("client_id", "mana-moe-android").toString(),
-                        )
-                    }
-                    return SyncOutcome(
-                        snapshot = snapshot,
-                        rawSnapshotJson = body,
-                        fallbackNtfyEvents = emptyList(),
-                        sourceLabel = label,
-                        errorMessage = null,
-                    )
-                } else {
-                    lastError = "$label HTTP $code"
+                val body = readCompanion(config, base, "snapshot")
+                val snapshot = ManaJson.parseSnapshot(body)
+                if (snapshot.isOffline) {
+                    offline = if (snapshot.daemon.status == "waiting_for_pc") "等待电脑首次同步" else "电脑离线或数据已过期"
+                    if (config.lanBaseUrl.trim().isCleartextLan()) break
+                    continue
                 }
+                runCatching {
+                    request(
+                        config, base, "/api/v1/client/heartbeat", "POST",
+                        bodyJson = JSONObject().put("client_id", clientId).toString(),
+                        requestId = UUID.randomUUID().toString(),
+                    )
+                }
+                return SyncOutcome(snapshot, body, sourceLabel = label)
             } catch (e: Exception) {
-                lastError = "$label 连接失败 (${e.javaClass.simpleName})"
+                retryable = retryable || e.isRetryable()
+                lastError = if (e is HttpFailure) "$label ${e.message}" else "$label 同步失败 (${e.javaClass.simpleName})"
             }
         }
-
-        // Primary & LAN unreachable: try ntfy direct fallback if toggled on
         if (config.hasNtfyDirect()) {
-            val ntfyResult = fetchNtfyFallbackEvents(config, ntfySinceEpoch)
-            if (ntfyResult.isSuccess) {
+            val result = fetchNtfyFallbackEvents(config, ntfySinceEpoch)
+            result.onSuccess {
                 return SyncOutcome(
-                    snapshot = null,
-                    rawSnapshotJson = null,
-                    fallbackNtfyEvents = ntfyResult.getOrDefault(emptyList()),
-                    sourceLabel = "ntfy 兜底",
-                    errorMessage = lastError,
+                    fallbackNtfyEvents = it,
+                    sourceLabel = if (offline == null) "ntfy 兜底" else "电脑离线 · ntfy 兜底",
+                    errorMessage = offline ?: lastError,
                 )
-            } else {
-                val ntfyErr = ntfyResult.exceptionOrNull()?.message ?: "ntfy 失败"
-                lastError = listOfNotNull(lastError, "ntfy 兜底: $ntfyErr").joinToString(" | ")
+            }.onFailure {
+                retryable = retryable || it.isRetryable()
+                lastError = listOfNotNull(offline ?: lastError, "ntfy 兜底失败 (${it.javaClass.simpleName})").joinToString(" · ")
             }
         }
-
         return SyncOutcome(
-            snapshot = null,
-            rawSnapshotJson = null,
-            fallbackNtfyEvents = emptyList(),
-            sourceLabel = "离线缓存",
-            errorMessage = lastError ?: "未配置伴侣服务器地址",
+            sourceLabel = if (offline != null) "电脑离线" else "离线缓存",
+            errorMessage = if (config.hasNtfyDirect()) lastError else offline ?: lastError ?: "未配置伴侣服务器地址",
+            retryable = retryable,
         )
     }
 
     fun fetchNtfyFallbackEvents(config: LocalAppConfig, sinceEpoch: Long): Result<List<ManaEvent>> = runCatching {
         val base = config.ntfyTopicUrl.trim().trimEnd('/')
-        require(base.startsWith("https://") || base.startsWith("http://")) { "ntfy 地址无效" }
-        val sinceParam = if (sinceEpoch > 0L) sinceEpoch.toString() else "24h"
-        val (code, body) = request(
-            urlStr = "$base/json?poll=1&since=$sinceParam",
-            method = "GET",
-            bearerToken = config.ntfyToken,
-            connectTimeoutMs = 6_000,
-            readTimeoutMs = 10_000,
-        )
-        if (code != 200) throw IllegalStateException("HTTP $code")
+        require(Pairing.isValidUrl(base)) { "ntfy 非回环地址必须使用 HTTPS" }
+        val since = if (sinceEpoch > 0L) sinceEpoch.toString() else "24h"
+        val (code, body) = request(config, base, "/json?poll=1&since=$since", token = config.ntfyToken)
+        if (code != 200) throw HttpFailure(code)
         ManaJson.parseNtfyNdjson(body)
     }
 
     fun testConnection(config: LocalAppConfig): String {
         val candidates = orderedCandidates(config)
-        if (candidates.isEmpty()) return "请先填写 PC 伴侣地址或局域网地址"
-        val lines = mutableListOf<String>()
-        for ((label, base) in candidates) {
-            val health = runCatching {
-                val (code, body) = request("$base/api/v1/health", "GET")
-                if (code == 200) {
-                    val obj = JSONObject(body)
-                    "健康 OK (v${obj.optString("version", "?")})"
-                } else {
-                    "健康检查 HTTP $code"
-                }
-            }.getOrElse { "不可达 (${it.javaClass.simpleName})" }
-            val auth = runCatching {
-                val (code, _) = request("$base/api/v1/settings", "GET", config.bearerToken)
-                when (code) {
+        if (candidates.isEmpty()) return "请保存有效的 HTTPS 地址或确认当前局域网"
+        return candidates.joinToString("\n") { (label, base) ->
+            runCatching {
+                val endpoint = health(config, base)
+                val (code, _) = request(config, base, "/api/v1/settings")
+                val result = when (code) {
                     200 -> "鉴权通过"
                     401 -> "Token 无效 (401)"
                     else -> "鉴权 HTTP $code"
                 }
-            }.getOrElse { "跳过" }
-            lines += "$label: $health · $auth"
+                "$label ($endpoint) · $result"
+            }.getOrElse { "$label 健康检查未通过 (${it.javaClass.simpleName})" }
         }
-        return lines.joinToString("\n")
     }
 
     fun fetchRemoteSettings(config: LocalAppConfig): Result<DaemonSettings> = runCatching {
         for ((_, base) in orderedCandidates(config)) {
-            val res = runCatching {
-                val (code, body) = requestCompanion(config, base, "settings")
-                if (code == 200) ManaJson.parseSettings(body) else throw IllegalStateException("HTTP $code")
-            }
+            val res = runCatching { ManaJson.parseSettings(readCompanion(config, base, "settings")) }
             if (res.isSuccess) return res
         }
         throw IllegalStateException("无法获取 PC 伴侣设置")
     }
 
-    fun patchRemoteSettings(config: LocalAppConfig, settings: DaemonSettings): Result<DaemonSettings> = runCatching {
-        val payload = ManaJson.buildSettingsPatchJson(settings)
+    // Select an endpoint with a read-only probe. Once a write may have reached that endpoint,
+    // never replay it on the other one, even on timeout or a malformed acknowledgement.
+    private fun <T> writeCompanion(
+        config: LocalAppConfig,
+        path: String,
+        method: String,
+        payload: String,
+        requestId: String,
+        relayOnly: Boolean = false,
+        parse: (String) -> T,
+    ): WriteResult<T> {
+        var lastFailure: Throwable? = null
         for ((_, base) in orderedCandidates(config)) {
-            val res = runCatching {
-                val (code, body) = requestCompanion(config, base, "settings", "PATCH", payload)
-                if (code == 200) ManaJson.parseSettings(body) else throw IllegalStateException("HTTP $code")
+            if (relayOnly && base != config.primaryBaseUrl.trim().trimEnd('/')) continue
+            val endpoint = runCatching { health(config, base) }.onFailure { lastFailure = it }.getOrNull() ?: continue
+            if (relayOnly && endpoint != Endpoint.RELAY) continue
+            val (code, response) = try {
+                request(config, base, "/api/v1/$path", method, bodyJson = payload, requestId = requestId)
+            } catch (_: Exception) {
+                throw UnconfirmedWrite()
             }
-            if (res.isSuccess) return res
+            if (code !in 200..299) throw HttpFailure(code)
+            return WriteResult(endpoint, runCatching { parse(response) }.getOrElse { throw UnconfirmedWrite() })
         }
-        throw IllegalStateException("保存 PC 伴侣设置失败")
+        throw lastFailure ?: IllegalStateException("没有可用的伴侣服务")
     }
 
-    fun ingestManualCalibration(config: LocalAppConfig, req: ManualCalibrationRequest): Result<Unit> = runCatching {
-        val payload = ManaJson.buildManualCalibrationJson(req)
-        for ((_, base) in orderedCandidates(config)) {
-            val res = runCatching {
-                val (code, _) = requestCompanion(config, base, "antigravity/ingest", "POST", payload)
-                if (code in 200..299) Unit else throw IllegalStateException("HTTP $code")
-            }
-            if (res.isSuccess) return res
-        }
-        throw IllegalStateException("伴侣服务不可达，未能上传校准")
+    fun patchRemoteSettings(
+        config: LocalAppConfig, previous: DaemonSettings, updated: DaemonSettings,
+    ): Result<WriteResult<DaemonSettings>> = runCatching {
+        val patch = ManaJson.buildSettingsPatchJson(previous, updated)
+        require(patch != "{}") { "设置没有变化" }
+        writeCompanion(config, "settings", "PATCH", patch, UUID.randomUUID().toString(), parse = ManaJson::parseSettings)
     }
 
-    fun registerFcmToken(config: LocalAppConfig, fcmToken: String, device: String): Result<String> = runCatching {
+    fun ingestManualCalibration(
+        config: LocalAppConfig, req: ManualCalibrationRequest, requestId: String = UUID.randomUUID().toString(),
+    ): Result<WriteResult<Unit>> = runCatching {
+        writeCompanion(config, "antigravity/ingest", "POST", ManaJson.buildManualCalibrationJson(req), requestId) {
+            val ack = JSONObject(it)
+            require(ack.opt("ok") == true && ack.opt("queued") != false)
+        }
+    }
+
+    fun registerFcmToken(config: LocalAppConfig, fcmToken: String, device: String): Result<FcmRegistration> = runCatching {
         val remote = config.primaryBaseUrl.trim().trimEnd('/')
         require(remote.isNotBlank()) { "请先配置远程云中继地址后再注册 FCM" }
+        require(Pairing.isValidUrl(remote)) { "云中继非回环地址必须使用 HTTPS" }
         require(fcmToken.isNotBlank()) { "FCM Token 为空" }
         val payload = JSONObject()
-            .put("client_id", "mana-moe-android")
+            .put("client_id", clientId)
             .put("fcm_token", fcmToken)
             .put("device", device)
             .toString()
-        val (code, body) = request("$remote/api/v1/fcm/register", "POST", config.bearerToken, payload)
-        if (code !in 200..299) throw IllegalStateException("HTTP $code")
+        val (code, body) = request(
+            config, remote, "/api/v1/fcm/register", "POST",
+            bodyJson = payload, requestId = UUID.randomUUID().toString(),
+        )
+        if (code !in 200..299) throw HttpFailure(code)
         val obj = JSONObject(body)
-        val enabled = obj.optBoolean("fcm_enabled", false)
-        val devices = obj.optInt("registered_devices", 1)
-        if (enabled) "云中继 FCM 已就绪（已注册 $devices 台设备）" else "云中继 已保存 Token（等待服务端配置密钥）"
+        require(obj.opt("ok") == true && obj.opt("fcm_enabled") is Boolean) { "FCM 注册未获确认" }
+        FcmRegistration(obj.getBoolean("fcm_enabled"), obj.optInt("registered_devices", 0), clockMs() / 1000L)
     }
 
-    fun triggerTestPush(config: LocalAppConfig, channel: String = "both"): Result<String> = runCatching {
+    fun triggerTestPush(config: LocalAppConfig, channel: String = "both"): Result<WriteResult<String>> = runCatching {
         val payload = JSONObject().put("channel", channel).toString()
-        for ((label, base) in orderedCandidates(config)) {
-            val res = runCatching {
-                val (code, body) = requestCompanion(config, base, "test-push", "POST", payload)
-                if (code == 200) {
-                    val obj = JSONObject(body)
-                    val ntfySent = obj.optBoolean("ntfy_sent", false)
-                    val fcmSent = obj.optBoolean("fcm_sent", false)
-                    val fcmErr = obj.optString("fcm_error", "")
-                    val tags = buildList {
-                        if (fcmSent) add("FCM 已发")
-                        if (ntfySent) add("ntfy 已发")
-                        if (!fcmSent && fcmErr.isNotBlank()) add("FCM:$fcmErr")
-                    }
-                    "$label 测试推送已触发" + if (tags.isNotEmpty()) "（${tags.joinToString(" · ")}）" else "（站内事件）"
-                } else {
-                    throw IllegalStateException("HTTP $code")
+        writeCompanion(config, "test-push", "POST", payload, UUID.randomUUID().toString(), relayOnly = channel == "fcm") {
+            val obj = JSONObject(it)
+            require(obj.opt("ok") == true)
+            val tags = buildList {
+                if (obj.optBoolean("fcm_sent")) add("FCM 已发")
+                if (obj.optBoolean("ntfy_sent")) add("ntfy 已发")
+                if (obj.opt("fcm_error") is String && obj.getString("fcm_error").isNotBlank()) add("FCM 发送失败")
+            }
+            "测试推送已触发" + if (tags.isNotEmpty()) "（${tags.joinToString(" · ")}）" else "（站内事件）"
+        }
+    }
+}
+
+class ManaRepository(context: Context) {
+    private val app = context.applicationContext
+    val store = ConfigStore(app)
+    internal val lan = TrustedLan(app)
+    val api = ManaApiClient(
+        clientId = store.clientId(),
+        lanAllowed = lan::allowed,
+        openLan = lan::open,
+        isCurrent = store::isCurrent,
+    )
+
+    fun registerFcm(config: LocalAppConfig, token: String): Result<FcmRegistration> = synchronized(registrationLock) {
+        if (store.loadFcmToken() != token || !store.isCurrent(config.pairingRevision)) {
+            return Result.failure(IllegalStateException("注册信息已更新"))
+        }
+        val device = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        val result = api.registerFcmToken(config, token, device)
+        store.saveFcmRegistration(config.pairingRevision, token, result.getOrNull())
+        result
+    }
+
+    // One writer across foreground, widgets and push-triggered work. Never hold the
+    // preference lock while waiting on the network.
+    fun sync(config: LocalAppConfig): SyncOutcome = synchronized(syncLock) {
+        val revision = config.pairingRevision
+        if (!store.isCurrent(revision)) return SyncOutcome()
+        var message: String? = null
+        var retryUpload = false
+        val pending = if (config.hasCompanionServer()) store.pending(config) else emptyList()
+        for (edit in pending) {
+            if (edit.awaitingConfirmation) continue
+            val result = api.ingestManualCalibration(config, edit.request, edit.requestId)
+            result.onSuccess {
+                store.updatePending(config, edit.requestId, remove = true)
+                message = it.message("已将 ${edit.request.label} 校准同步到 PC 伴侣")
+            }.onFailure {
+                if (it is UnconfirmedWrite) {
+                    store.updatePending(config, edit.requestId, remove = false)
+                    message = "校准发送后未收到确认，请核对电脑，必要时重新保存校准"
+                }
+                retryUpload = it.isRetryable()
+            }
+            if (result.isFailure) break
+        }
+        if (!store.isCurrent(revision)) return SyncOutcome()
+        val outcome = api.syncSnapshot(config, store.loadNtfySince())
+        if (!store.recordSync(revision, outcome)) return SyncOutcome()
+        if (outcome.snapshot != null) {
+            for (edit in pending) {
+                if (edit.awaitingConfirmation && edit.matches(outcome.snapshot)) {
+                    store.updatePending(config, edit.requestId, remove = true)
                 }
             }
-            if (res.isSuccess) return res
+            ManaNotifier.dispatchUnseenEvents(app, store, outcome.snapshot.recentEvents, revision)
+        } else if (outcome.fallbackNtfyEvents.isNotEmpty()) {
+            ManaNotifier.dispatchUnseenEvents(app, store, outcome.fallbackNtfyEvents, revision, ntfy = true)
         }
-        throw IllegalStateException("伴侣服务不可达")
+        ManaWidgetUpdater.updateAll(app)
+        outcome.copy(calibrationMessage = message, retryable = retryUpload || outcome.retryable)
+    }
+
+    companion object {
+        private val syncLock = Any()
+        private val registrationLock = Any()
     }
 }
 

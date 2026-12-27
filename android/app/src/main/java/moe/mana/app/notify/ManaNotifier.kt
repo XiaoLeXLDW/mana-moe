@@ -16,10 +16,14 @@ import moe.mana.app.R
 import moe.mana.app.data.ConfigStore
 import moe.mana.app.model.ManaEvent
 
+internal data class NotificationDelivery(val deliveredIds: Set<String>, val ntfySince: Long?)
+
 object ManaNotifier {
     const val CHANNEL_CRITICAL = "mana_critical"
     const val CHANNEL_UPDATES = "mana_updates"
     const val CHANNEL_RADAR = "mana_radar"
+    private const val FIXED_ID = 1
+    private const val MAX_INDIVIDUAL = 5
 
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
@@ -58,74 +62,117 @@ object ManaNotifier {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    /**
-     * Dispatches only unseen events (deduped by eventId) created within the last 6 hours.
-     * Synchronized to prevent concurrent FCM + foreground poll + WorkManager double notifications.
-     */
-    @Synchronized
-    fun dispatchUnseenEvents(context: Context, store: ConfigStore, events: List<ManaEvent>) {
-        if (!store.loadConfig().localNotificationsEnabled) return
-        if (!hasNotificationPermission(context)) return
-        ensureChannels(context)
+    private fun channelFor(event: ManaEvent): String = when {
+        event.provider == "radar" || event.kind == "radar" -> CHANNEL_RADAR
+        event.priority >= 4 -> CHANNEL_CRITICAL
+        else -> CHANNEL_UPDATES
+    }
 
-        val seen = store.loadNotifiedEventIds()
-        val cutoff = (System.currentTimeMillis() / 1000L) - 6 * 3600L
-        val fresh = events
+    internal fun deliverUnseen(
+        events: List<ManaEvent>,
+        seen: Set<String>,
+        now: Long,
+        post: (ManaEvent) -> Boolean,
+    ): NotificationDelivery {
+        val eligible = events
             .filter { event ->
                 event.eventId.isNotBlank() &&
-                    event.eventId !in seen &&
-                    event.createdAt >= cutoff &&
-                    !(event.provider == "radar" && event.priority < 4)
+                    event.createdAt >= now - 6 * 3600L &&
+                    !(channelFor(event) == CHANNEL_RADAR && event.priority < 4)
             }
             .sortedBy { it.createdAt }
-            .takeLast(5)
-
-        if (fresh.isEmpty()) return
-
-        val openIntent = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val pending = eligible.filterNot { it.eventId in seen }.distinctBy { it.eventId }
+        val batches = if (pending.size > MAX_INDIVIDUAL) {
+            pending.groupBy(::channelFor).values
+        } else {
+            pending.map { listOf(it) }
         }
-        val pendingOpen = PendingIntent.getActivity(
-            context,
-            1001,
-            openIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
+        val delivered = mutableSetOf<String>()
+        for (batch in batches) {
+            val latest = batch.last()
+            val notification = if (batch.size == 1) latest else latest.copy(
+                title = "Mana Moe · ${batch.size} 条提醒",
+                message = batch.asReversed().joinToString("\n", limit = MAX_INDIVIDUAL, truncated = "…") {
+                    "${it.title} ${it.message.lineSequence().firstOrNull().orEmpty()}".trim()
+                },
+            )
+            if (post(notification)) batch.mapTo(delivered) { it.eventId }
+        }
+        // Never skip a failed post. Replay the boundary second for late arrivals, even with exclusive since.
+        val lastConfirmed = eligible.asSequence()
+            .takeWhile { it.eventId in seen || it.eventId in delivered }
+            .lastOrNull()
+        return NotificationDelivery(delivered, lastConfirmed?.createdAt?.coerceAtMost(now)?.minus(1L))
+    }
 
-        val nm = NotificationManagerCompat.from(context)
-        val delivered = mutableListOf<String>()
-        for (event in fresh) {
-            val channelId = when {
-                event.provider == "radar" || event.kind == "radar" -> CHANNEL_RADAR
-                event.priority >= 4 -> CHANNEL_CRITICAL
-                else -> CHANNEL_UPDATES
-            }
-            val notif = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle(event.title)
-                .setContentText(event.message.lineSequence().firstOrNull() ?: event.message)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(event.message))
-                .setPriority(
-                    when {
-                        event.priority >= 4 -> NotificationCompat.PRIORITY_HIGH
-                        event.provider == "radar" -> NotificationCompat.PRIORITY_LOW
-                        else -> NotificationCompat.PRIORITY_DEFAULT
-                    }
-                )
-                .setContentIntent(pendingOpen)
-                .setAutoCancel(true)
-                .build()
-            try {
-                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
-                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-                ) {
-                    nm.notify(event.eventId.hashCode(), notif)
-                    delivered += event.eventId
+    fun dispatchUnseenEvents(
+        context: Context,
+        store: ConfigStore,
+        events: List<ManaEvent>,
+        revision: Long,
+        ntfy: Boolean = false,
+    ) {
+        if (events.isEmpty()) return
+        // FCM, foreground polling and both workers share the same binding lock and ID history.
+        store.withCurrentBinding(revision) {
+            val config = store.loadConfig()
+            if (ntfy && !config.hasNtfyDirect()) return@withCurrentBinding
+            if (!config.localNotificationsEnabled || !hasNotificationPermission(context)) return@withCurrentBinding
+            val nm = NotificationManagerCompat.from(context)
+            if (!nm.areNotificationsEnabled()) return@withCurrentBinding
+            val pendingOpen by lazy {
+                ensureChannels(context)
+                val openIntent = Intent(context, MainActivity::class.java).apply {
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 }
-            } catch (_: SecurityException) {
-                // Ignore if notification permission was revoked concurrently.
+                PendingIntent.getActivity(
+                    context,
+                    1001,
+                    openIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
             }
+            val delivery = deliverUnseen(events, store.loadNotifiedEventIds(), System.currentTimeMillis() / 1000L) { event ->
+                try {
+                    postNotification(context, nm, pendingOpen, event)
+                } catch (_: RuntimeException) {
+                    // Permission may be revoked or the system may reject this channel's notification.
+                    false
+                }
+            }
+            if (!store.recordNotifiedEventIds(delivery.deliveredIds)) return@withCurrentBinding
+            val since = delivery.ntfySince
+            if (ntfy && since != null && since > store.loadNtfySince()) store.saveNtfySince(since)
         }
-        store.recordNotifiedEventIds(delivered)
+    }
+
+    private fun postNotification(
+        context: Context,
+        nm: NotificationManagerCompat,
+        pendingOpen: PendingIntent,
+        event: ManaEvent,
+    ): Boolean {
+        val channelId = channelFor(event)
+        if (nm.getNotificationChannel(channelId)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(event.title)
+            .setContentText(event.message.lineSequence().firstOrNull() ?: event.message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(event.message))
+            .setPriority(
+                when {
+                    event.priority >= 4 -> NotificationCompat.PRIORITY_HIGH
+                    event.provider == "radar" -> NotificationCompat.PRIORITY_LOW
+                    else -> NotificationCompat.PRIORITY_DEFAULT
+                }
+            )
+            .setContentIntent(pendingOpen)
+            .setAutoCancel(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) return false
+        nm.notify(event.eventId, FIXED_ID, notification)
+        return true
     }
 }

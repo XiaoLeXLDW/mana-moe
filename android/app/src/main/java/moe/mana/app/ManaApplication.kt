@@ -9,9 +9,13 @@ class ManaApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         ManaNotifier.ensureChannels(this)
-        val config = ConfigStore(this).loadConfig()
+        val store = ConfigStore(this)
+        store.clientId()
+        val config = store.loadConfig()
         if (config.hasAnySyncTarget()) {
             ManaSyncWorker.schedulePeriodic(this, config.backgroundSyncMinutes)
+        } else {
+            ManaSyncWorker.cancelPeriodic(this)
         }
     }
 }

@@ -2,8 +2,8 @@ package moe.mana.app.model
 
 import org.json.JSONArray
 import org.json.JSONObject
-import kotlin.math.max
-import kotlin.math.min
+import org.json.JSONTokener
+import java.util.UUID
 
 enum class NtfyMode(val wireValue: String, val labelZh: String, val descZh: String) {
     ALWAYS("always", "始终双发", "主通道与 ntfy 同时推送，最稳"),
@@ -170,6 +170,9 @@ data class ManaEvent(
     val deliveredNtfy: Boolean,
 )
 
+internal fun normalizedEventId(id: String?): String? =
+    id?.trim()?.takeIf { it.isNotEmpty() && it != "null" && it.none { char -> char.isISOControl() } }
+
 data class ManaSnapshot(
     val schemaVersion: Int = 1,
     val generatedAt: Long = 0L,
@@ -179,7 +182,11 @@ data class ManaSnapshot(
     val radar: RadarSnapshot = RadarSnapshot(),
     val recentEvents: List<ManaEvent> = emptyList(),
     val isDemo: Boolean = false,
-)
+) {
+    val isOffline: Boolean
+        get() = daemon.stale || daemon.status == "pc_offline" || daemon.status == "waiting_for_pc" ||
+            daemon.status == "offline"
+}
 
 data class QuietHoursConfig(
     val enabled: Boolean = false,
@@ -217,10 +224,14 @@ data class LocalAppConfig(
     val forceDarkTheme: Boolean = true,
     val liquidGlassEnabled: Boolean = true,
     val localNotificationsEnabled: Boolean = true,
+    val pairingRevision: Long = 0L,
+    val allowCleartextLan: Boolean = false,
 ) {
     fun hasCompanionServer(): Boolean = primaryBaseUrl.isNotBlank() || lanBaseUrl.isNotBlank()
     fun hasNtfyDirect(): Boolean = ntfyFallbackPollEnabled && ntfyTopicUrl.isNotBlank()
     fun hasAnySyncTarget(): Boolean = hasCompanionServer() || hasNtfyDirect()
+
+    override fun toString() = "LocalAppConfig(pairingRevision=$pairingRevision)"
 }
 
 data class ManualCalibrationRequest(
@@ -257,11 +268,10 @@ object ManaJson {
         return "normal"
     }
 
-    private fun JSONObject.optLongOrNull(key: String): Long? =
-        if (has(key) && !isNull(key)) optLong(key) else null
+    private fun JSONObject.optLongOrNull(key: String): Long? = opt(key)?.toString()?.toLongOrNull()
 
     private fun JSONObject.optDoubleOrNull(key: String): Double? =
-        if (has(key) && !isNull(key)) optDouble(key).takeIf { !it.isNaN() } else null
+        optDouble(key).takeIf { it.isFinite() }
 
     private fun JSONObject.optBoolOrNull(key: String): Boolean? =
         if (has(key) && !isNull(key)) optBoolean(key) else null
@@ -269,11 +279,49 @@ object ManaJson {
     private fun JSONObject.optStringOrNull(key: String): String? =
         if (has(key) && !isNull(key)) optString(key).takeIf { it.isNotEmpty() } else null
 
+    // Reserve all wire IDs first, including any real IDs that look like generated suffixes.
+    private fun JSONArray.uniqueIds(prefix: String): List<String> {
+        val originals = List(length()) { i ->
+            (optJSONObject(i)?.opt("id") as? String)?.takeIf { it.isNotBlank() }
+        }
+        val reserved = originals.toSet()
+        val used = mutableSetOf<String>()
+        val nextSuffix = mutableMapOf<String, Int>()
+        return originals.mapIndexed { i, original ->
+            val base = original ?: "${prefix}_$i"
+            var candidate = base
+            var suffix = nextSuffix[base] ?: 2
+            while ((candidate != original && candidate in reserved) || !used.add(candidate)) {
+                candidate = "$base#${suffix++}"
+            }
+            nextSuffix[base] = suffix
+            candidate
+        }
+    }
+
+    private fun responseObject(raw: String): JSONObject {
+        val input = JSONTokener(raw)
+        val root = input.nextValue() as? JSONObject
+        require(root != null && input.nextClean() == '\u0000') { "伴侣响应格式无效" }
+        return root
+    }
+
     fun parseSnapshot(raw: String): ManaSnapshot {
-        val root = JSONObject(raw)
-        val daemonObj = root.optJSONObject("daemon") ?: JSONObject()
+        val root = responseObject(raw)
+        require(root.opt("schema_version") == 1) { "快照版本无效" }
+        val generatedAt = (root.opt("generated_at") as? Number)?.toString()?.toLongOrNull()
+        require(generatedAt != null && generatedAt > 0L) { "快照时间无效" }
+        val daemonObj = requireNotNull(root.optJSONObject("daemon")) { "快照缺少伴侣状态" }
+        val status = daemonObj.opt("status") as? String
+        require(!status.isNullOrBlank() && (!daemonObj.has("stale") || daemonObj.opt("stale") is Boolean)) {
+            "快照中的伴侣状态无效"
+        }
+        require((!root.has("credits") || root.optJSONObject("credits") != null) &&
+            (!root.has("radar") || root.optJSONObject("radar") != null) &&
+            (!root.has("recent_events") || root.optJSONArray("recent_events") != null)
+        ) { "快照格式无效" }
         val daemon = DaemonHealth(
-            status = daemonObj.optString("status", "unknown"),
+            status = status,
             stale = daemonObj.optBoolean("stale", false),
             pollLatencySeconds = daemonObj.optDoubleOrNull("poll_latency_seconds"),
             lastCodexSampleAt = daemonObj.optLongOrNull("last_codex_sample_at"),
@@ -284,19 +332,21 @@ object ManaJson {
             ntfyLastError = daemonObj.optStringOrNull("ntfy_last_error"),
         )
 
-        val quotasArr = root.optJSONArray("quotas") ?: JSONArray()
+        val quotasArr = requireNotNull(root.optJSONArray("quotas")) { "快照缺少额度列表" }
+        val quotaIds = quotasArr.uniqueIds("q")
         val quotas = buildList {
             for (i in 0 until quotasArr.length()) {
-                val q = quotasArr.optJSONObject(i) ?: continue
+                val q = requireNotNull(quotasArr.optJSONObject(i)) { "额度窗口格式无效" }
+                val remaining = requireNotNull(q.optDoubleOrNull("remaining_percent")) { "剩余额度无效" }
                 add(
                     QuotaWindow(
-                        id = q.optString("id", "q_$i"),
+                        id = quotaIds[i],
                         provider = q.optString("provider", "unknown"),
                         group = q.optString("group", "AI"),
                         label = q.optString("label", q.optString("id", "窗口")),
                         windowLabel = q.optString("window_label", ""),
-                        durationMinutes = q.optDouble("duration_minutes", 0.0),
-                        remainingPercent = min(100.0, max(0.0, q.optDouble("remaining_percent", 0.0))),
+                        durationMinutes = q.optDoubleOrNull("duration_minutes") ?: 0.0,
+                        remainingPercent = remaining.coerceIn(0.0, 100.0),
                         resetsAt = q.optLongOrNull("resets_at"),
                         resetStatus = q.optString("reset_status", "unknown"),
                         source = q.optString("source", "unknown"),
@@ -313,12 +363,13 @@ object ManaJson {
         val codexBalObj = creditsObj.optJSONObject("codex_credits") ?: JSONObject()
         val codexCredObj = creditsObj.optJSONObject("codex_reset_credits") ?: JSONObject()
         val codexItemsArr = codexCredObj.optJSONArray("items") ?: JSONArray()
+        val creditIds = codexItemsArr.uniqueIds("credit")
         val codexItems = buildList {
             for (i in 0 until codexItemsArr.length()) {
                 val item = codexItemsArr.optJSONObject(i) ?: continue
                 add(
                     ResetCreditItem(
-                        id = item.optString("id", "credit_$i"),
+                        id = creditIds[i],
                         expiresAt = item.optLongOrNull("expires_at"),
                         label = item.optString("label", "Codex 重置券"),
                     )
@@ -412,7 +463,7 @@ object ManaJson {
                 add(
                     RadarRatingItem(
                         model = item.optString("model", ""),
-                        score = item.optDouble("score", 0.0),
+                        score = item.optDoubleOrNull("score") ?: 0.0,
                         sampleCount = item.optInt("sample_count", 0),
                     )
                 )
@@ -425,7 +476,7 @@ object ManaJson {
                 add(
                     RadarSpeedItem(
                         model = item.optString("model", ""),
-                        tokensPerSecond = item.optDouble("tokens_per_second", 0.0),
+                        tokensPerSecond = item.optDoubleOrNull("tokens_per_second") ?: 0.0,
                         window = item.optString("window", "5m"),
                     )
                 )
@@ -445,8 +496,8 @@ object ManaJson {
         val events = parseEventsArray(eventsArr)
 
         return ManaSnapshot(
-            schemaVersion = root.optInt("schema_version", 1),
-            generatedAt = root.optLong("generated_at", 0L),
+            schemaVersion = 1,
+            generatedAt = generatedAt,
             daemon = daemon,
             quotas = quotas,
             credits = credits,
@@ -461,13 +512,13 @@ object ManaJson {
             val e = arr.optJSONObject(i) ?: continue
             add(
                 ManaEvent(
-                    eventId = e.optString("event_id", "evt_$i"),
+                    eventId = normalizedEventId(e.opt("event_id") as? String) ?: "evt_$i",
                     provider = e.optString("provider", "system"),
                     kind = e.optString("kind", "info"),
                     priority = e.optInt("priority", 3),
                     title = e.optString("title", "Mana Moe 通知"),
                     message = e.optString("message", ""),
-                    createdAt = e.optLong("created_at", 0L),
+                    createdAt = e.optLongOrNull("created_at") ?: 0L,
                     deliveredNtfy = e.optBoolean("delivered_ntfy", false),
                 )
             )
@@ -482,10 +533,12 @@ object ManaJson {
                 try {
                     val obj = JSONObject(line)
                     if (obj.optString("event") != "message") return@forEach
-                    val id = obj.optString("id", "")
                     val title = obj.optString("title", "ntfy 推送")
                     val message = obj.optString("message", "")
-                    val time = obj.optLong("time", System.currentTimeMillis() / 1000L)
+                    val time = obj.optLongOrNull("time") ?: (System.currentTimeMillis() / 1000L)
+                    val eventId = normalizedEventId(obj.opt("event_id") as? String)
+                        ?: normalizedEventId(obj.opt("id") as? String)?.let { "ntfy:$it" }
+                        ?: "ntfy:$time:${UUID.nameUUIDFromBytes("${title.length}:$title$message".toByteArray())}"
                     val priority = obj.optInt("priority", 3)
                     val provider = when {
                         title.contains("Gemini", ignoreCase = true) || title.contains("Antigravity", ignoreCase = true) -> "antigravity"
@@ -501,7 +554,7 @@ object ManaJson {
                     }
                     add(
                         ManaEvent(
-                            eventId = if (id.isNotBlank()) "ntfy:$id" else "ntfy:$time:${title.hashCode()}",
+                            eventId = eventId,
                             provider = provider,
                             kind = kind,
                             priority = priority,
@@ -515,12 +568,12 @@ object ManaJson {
                     // Ignore malformed NDJSON lines
                 }
             }
-    }.sortedByDescending { it.createdAt }
+    }.sortedByDescending { it.createdAt }.distinctBy { it.eventId }
 
     fun parseSettings(raw: String): DaemonSettings {
-        val root = JSONObject(raw)
-        val ntfy = root.optJSONObject("ntfy") ?: JSONObject()
-        val rules = root.optJSONObject("rules") ?: JSONObject()
+        val root = responseObject(raw)
+        val ntfy = requireNotNull(root.optJSONObject("ntfy")) { "伴侣设置缺少 ntfy 配置" }
+        val rules = requireNotNull(root.optJSONObject("rules")) { "伴侣设置缺少通知规则" }
         val quiet = rules.optJSONObject("quiet_hours") ?: JSONObject()
         val exclArr = rules.optJSONArray("excluded_windows") ?: JSONArray()
         val excluded = buildList {
@@ -533,11 +586,11 @@ object ManaJson {
             ntfyMode = NtfyMode.fromWire(ntfy.optStringOrNull("mode")),
             ntfyTopicConfigured = ntfy.optBoolean("topic_configured", false),
             fallbackTimeoutSeconds = ntfy.optInt("fallback_timeout_seconds", 180),
-            quotaDropStepPercent = rules.optDouble("quota_drop_step_percent", 3.0),
-            lowQuotaThresholdPercent = rules.optDouble("low_quota_threshold_percent", 20.0),
-            lowQuotaDropStepPercent = rules.optDouble("low_quota_drop_step_percent", 1.0),
-            shortWindowDropStepPercent = rules.optDouble("short_window_drop_step_percent", 10.0),
-            shortWindowLowDropStepPercent = rules.optDouble("short_window_low_drop_step_percent", 5.0),
+            quotaDropStepPercent = rules.optDoubleOrNull("quota_drop_step_percent") ?: 3.0,
+            lowQuotaThresholdPercent = rules.optDoubleOrNull("low_quota_threshold_percent") ?: 20.0,
+            lowQuotaDropStepPercent = rules.optDoubleOrNull("low_quota_drop_step_percent") ?: 1.0,
+            shortWindowDropStepPercent = rules.optDoubleOrNull("short_window_drop_step_percent") ?: 10.0,
+            shortWindowLowDropStepPercent = rules.optDoubleOrNull("short_window_low_drop_step_percent") ?: 5.0,
             resetNotificationsEnabled = rules.optBoolean("reset_notifications_enabled", true),
             resetTimeNotificationsEnabled = rules.optBoolean("reset_time_notifications_enabled", true),
             creditExpiryNotificationsEnabled = rules.optBoolean("credit_expiry_notifications_enabled", true),
@@ -551,45 +604,51 @@ object ManaJson {
         )
     }
 
-    fun buildSettingsPatchJson(settings: DaemonSettings): String {
+    fun buildSettingsPatchJson(previous: DaemonSettings, settings: DaemonSettings): String {
+        fun JSONObject.changed(key: String, old: Any, value: Any) {
+            if (old == value) return
+            require(value !is Double || value.isFinite()) { "通知规则数值无效" }
+            put(key, value)
+        }
+
+        val ntfy = JSONObject().apply {
+            changed("mode", previous.ntfyMode.wireValue, settings.ntfyMode.wireValue)
+            changed("fallback_timeout_seconds", previous.fallbackTimeoutSeconds, settings.fallbackTimeoutSeconds)
+        }
+        val rules = JSONObject().apply {
+            changed("quota_drop_step_percent", previous.quotaDropStepPercent, settings.quotaDropStepPercent)
+            changed("low_quota_threshold_percent", previous.lowQuotaThresholdPercent, settings.lowQuotaThresholdPercent)
+            changed("low_quota_drop_step_percent", previous.lowQuotaDropStepPercent, settings.lowQuotaDropStepPercent)
+            changed("short_window_drop_step_percent", previous.shortWindowDropStepPercent, settings.shortWindowDropStepPercent)
+            changed("short_window_low_drop_step_percent", previous.shortWindowLowDropStepPercent, settings.shortWindowLowDropStepPercent)
+            changed("reset_notifications_enabled", previous.resetNotificationsEnabled, settings.resetNotificationsEnabled)
+            changed("reset_time_notifications_enabled", previous.resetTimeNotificationsEnabled, settings.resetTimeNotificationsEnabled)
+            changed("credit_expiry_notifications_enabled", previous.creditExpiryNotificationsEnabled, settings.creditExpiryNotificationsEnabled)
+            changed("radar_notifications_enabled", previous.radarNotificationsEnabled, settings.radarNotificationsEnabled)
+            if (previous.excludedWindows != settings.excludedWindows) {
+                put("excluded_windows", JSONArray(settings.excludedWindows))
+            }
+            val quiet = JSONObject().apply {
+                changed("enabled", previous.quietHours.enabled, settings.quietHours.enabled)
+                changed("start", previous.quietHours.start, settings.quietHours.start)
+                changed("end", previous.quietHours.end, settings.quietHours.end)
+            }
+            if (quiet.length() != 0) put("quiet_hours", quiet)
+        }
         val root = JSONObject()
-        root.put(
-            "ntfy",
-            JSONObject()
-                .put("mode", settings.ntfyMode.wireValue)
-                .put("fallback_timeout_seconds", settings.fallbackTimeoutSeconds)
-        )
-        root.put(
-            "rules",
-            JSONObject()
-                .put("quota_drop_step_percent", settings.quotaDropStepPercent)
-                .put("low_quota_threshold_percent", settings.lowQuotaThresholdPercent)
-                .put("low_quota_drop_step_percent", settings.lowQuotaDropStepPercent)
-                .put("short_window_drop_step_percent", settings.shortWindowDropStepPercent)
-                .put("short_window_low_drop_step_percent", settings.shortWindowLowDropStepPercent)
-                .put("reset_notifications_enabled", settings.resetNotificationsEnabled)
-                .put("reset_time_notifications_enabled", settings.resetTimeNotificationsEnabled)
-                .put("credit_expiry_notifications_enabled", settings.creditExpiryNotificationsEnabled)
-                .put("radar_notifications_enabled", settings.radarNotificationsEnabled)
-                .put("excluded_windows", JSONArray(settings.excludedWindows))
-                .put(
-                    "quiet_hours",
-                    JSONObject()
-                        .put("enabled", settings.quietHours.enabled)
-                        .put("start", settings.quietHours.start)
-                        .put("end", settings.quietHours.end)
-                )
-        )
+        if (ntfy.length() != 0) root.put("ntfy", ntfy)
+        if (rules.length() != 0) root.put("rules", rules)
         return root.toString()
     }
 
     fun buildManualCalibrationJson(req: ManualCalibrationRequest): String {
+        require(req.remainingPercent.isFinite() && req.aiCreditsRemaining?.isFinite() != false) { "校准额度数值无效" }
         val bucket = JSONObject()
             .put("bucket_id", req.bucketId)
             .put("label", req.label)
             .put("group", req.group)
             .put("duration_minutes", req.durationMinutes)
-            .put("remaining_percent", min(100.0, max(0.0, req.remainingPercent)))
+            .put("remaining_percent", req.remainingPercent.coerceIn(0.0, 100.0))
         if (req.resetsAtEpochSeconds != null) {
             bucket.put("resets_at", req.resetsAtEpochSeconds)
         }

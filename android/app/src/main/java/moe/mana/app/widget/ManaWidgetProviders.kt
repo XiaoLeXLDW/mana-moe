@@ -3,6 +3,7 @@ package moe.mana.app.widget
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,6 +14,7 @@ import moe.mana.app.MainActivity
 import moe.mana.app.R
 import moe.mana.app.data.ConfigStore
 import moe.mana.app.data.TimeFormatters
+import moe.mana.app.data.calibrationStatus
 import moe.mana.app.model.DemoSnapshotFactory
 import moe.mana.app.model.ManaSnapshot
 import moe.mana.app.model.QuotaSeverity
@@ -28,6 +30,7 @@ private val exposureThrottle = WidgetExposureThrottle()
 internal class WidgetExposureThrottle {
     private var lastEnqueuedAtMillis: Long? = null
 
+    @Synchronized
     fun shouldEnqueue(lastSyncAtSeconds: Long, nowSeconds: Long, elapsedMillis: Long): Boolean {
         if (lastSyncAtSeconds > 0 && nowSeconds - lastSyncAtSeconds in 0L..EXPOSURE_INTERVAL_SECONDS) {
             return false
@@ -48,14 +51,25 @@ private fun AppWidgetProvider.refreshOnExposure(context: Context, intent: Intent
     val ids = requestedIds?.filter { it in boundIds }?.toIntArray() ?: boundIds
     if (ids.isEmpty()) return
 
-    onUpdate(context, manager, ids)
-    if (exposureThrottle.shouldEnqueue(
-            ConfigStore(context).lastSyncAt(),
+    if (enqueueRefresh(context, manual = false)) onUpdate(context, manager, ids)
+}
+
+private fun enqueueRefresh(context: Context, manual: Boolean): Boolean {
+    val store = ConfigStore(context)
+    if (!store.loadConfig().hasAnySyncTarget()) return false
+    if (!exposureThrottle.shouldEnqueue(
+            if (manual) 0L else store.lastSyncAt(),
             System.currentTimeMillis() / 1_000L,
             SystemClock.elapsedRealtime(),
         )
-    ) {
-        ManaSyncWorker.enqueueImmediate(context, keepExisting = true)
+    ) return false
+    ManaSyncWorker.enqueueImmediate(context, keepExisting = true)
+    return true
+}
+
+class ManaWidgetRefreshReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action == ACTION_WIDGET_REFRESH) enqueueRefresh(context, manual = true)
     }
 }
 
@@ -66,13 +80,7 @@ class CompactManaWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        when (intent.action) {
-            ACTION_MIUI_WIDGET_UPDATE -> refreshOnExposure(context, intent)
-            ACTION_WIDGET_REFRESH -> {
-                ManaSyncWorker.enqueueImmediate(context)
-                ManaWidgetUpdater.updateAll(context)
-            }
-        }
+        if (intent.action == ACTION_MIUI_WIDGET_UPDATE) refreshOnExposure(context, intent)
     }
 }
 
@@ -83,13 +91,7 @@ class PanoramaManaWidgetProvider : AppWidgetProvider() {
 
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
-        when (intent.action) {
-            ACTION_MIUI_WIDGET_UPDATE -> refreshOnExposure(context, intent)
-            ACTION_WIDGET_REFRESH -> {
-                ManaSyncWorker.enqueueImmediate(context)
-                ManaWidgetUpdater.updateAll(context)
-            }
-        }
+        if (intent.action == ACTION_MIUI_WIDGET_UPDATE) refreshOnExposure(context, intent)
     }
 }
 
@@ -97,9 +99,40 @@ object ManaWidgetUpdater {
     fun updateAll(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
         val compactIds = manager.getAppWidgetIds(ComponentName(context, CompactManaWidgetProvider::class.java))
-        if (compactIds.isNotEmpty()) updateCompact(context, manager, compactIds)
         val panoramaIds = manager.getAppWidgetIds(ComponentName(context, PanoramaManaWidgetProvider::class.java))
-        if (panoramaIds.isNotEmpty()) updatePanorama(context, manager, panoramaIds)
+        if (compactIds.isEmpty() && panoramaIds.isEmpty()) return
+        val data = loadData(context)
+        if (compactIds.isNotEmpty()) bindCompact(context, manager, compactIds, data)
+        if (panoramaIds.isNotEmpty()) bindPanorama(context, manager, panoramaIds, data)
+    }
+
+    private data class WidgetData(
+        val snapshot: ManaSnapshot,
+        val slots: List<QuotaWindow>,
+        val now: Long,
+        val footer: String,
+        val store: ConfigStore,
+        val revision: Long,
+    ) {
+        fun publish(manager: AppWidgetManager, id: Int, views: RemoteViews) {
+            store.withCurrentBinding(revision) { manager.updateAppWidget(id, views) }
+        }
+    }
+
+    private fun loadData(context: Context): WidgetData {
+        val store = ConfigStore(context)
+        val config = store.loadConfig()
+        val now = System.currentTimeMillis() / 1000L
+        val snapshot = store.loadCachedSnapshot()
+            ?: if (config.hasAnySyncTarget()) ManaSnapshot() else DemoSnapshotFactory.create(now)
+        val pending = store.pending(config).calibrationStatus()
+        val footer = when {
+            snapshot.isDemo -> "示例预览 · 点击打开配置"
+            pending != null -> pending
+            store.lastSyncSource() == "none" -> "等待同步"
+            else -> "${store.lastSyncSource()} · ${TimeFormatters.formatRelativeAge(store.lastSyncAt(), now)}"
+        }
+        return WidgetData(snapshot, orderedQuotas(snapshot, store.loadQuotaOrder()), now, footer, store, config.pairingRevision)
     }
 
     private fun orderedQuotas(
@@ -130,7 +163,7 @@ object ManaWidgetUpdater {
         quota: QuotaWindow?,
         nowEpoch: Long,
     ) {
-        if (quota == null) {
+        if (quota == null || !quota.remainingPercent.isFinite()) {
             views.setTextViewText(labelId, "未绑定窗口")
             views.setTextViewText(pctId, "--%")
             views.setTextColor(pctId, Color.parseColor("#FF7A889E"))
@@ -158,8 +191,8 @@ object ManaWidgetUpdater {
         )
     }
 
-    private fun refreshIntent(context: Context, providerClass: Class<*>, requestCode: Int): PendingIntent {
-        val intent = Intent(context, providerClass).apply { action = ACTION_WIDGET_REFRESH }
+    private fun refreshIntent(context: Context, requestCode: Int): PendingIntent {
+        val intent = Intent(context, ManaWidgetRefreshReceiver::class.java).apply { action = ACTION_WIDGET_REFRESH }
         return PendingIntent.getBroadcast(
             context,
             requestCode,
@@ -168,36 +201,30 @@ object ManaWidgetUpdater {
         )
     }
 
-    fun updateCompact(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val store = ConfigStore(context)
-        val now = System.currentTimeMillis() / 1000L
-        val snapshot = store.loadCachedSnapshot() ?: DemoSnapshotFactory.create(now)
-        val slots = orderedQuotas(snapshot, store.loadQuotaOrder())
-        val footer = if (snapshot.isDemo) {
-            "示例预览 · 点击打开配置"
-        } else {
-            "${store.lastSyncSource()} · ${TimeFormatters.formatRelativeAge(store.lastSyncAt(), now)}"
-        }
+    fun updateCompact(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        bindCompact(context, manager, ids, loadData(context))
 
+    private fun bindCompact(context: Context, manager: AppWidgetManager, ids: IntArray, data: WidgetData) {
+        val (_, slots, now, footer) = data
         for (id in ids) {
             val views = RemoteViews(context.packageName, R.layout.widget_mana_compact)
             views.setOnClickPendingIntent(android.R.id.background, openAppIntent(context))
             views.setOnClickPendingIntent(
                 R.id.widget_refresh_btn,
-                refreshIntent(context, CompactManaWidgetProvider::class.java, 2101),
+                refreshIntent(context, 2101),
             )
             bindSlot(views, R.id.slot1_label, R.id.slot1_pct, R.id.slot1_bar, R.id.slot1_reset, slots.getOrNull(0), now)
             bindSlot(views, R.id.slot2_label, R.id.slot2_pct, R.id.slot2_bar, R.id.slot2_reset, slots.getOrNull(1), now)
             views.setTextViewText(R.id.widget_footer, footer)
-            manager.updateAppWidget(id, views)
+            data.publish(manager, id, views)
         }
     }
 
-    fun updatePanorama(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val store = ConfigStore(context)
-        val now = System.currentTimeMillis() / 1000L
-        val snapshot = store.loadCachedSnapshot() ?: DemoSnapshotFactory.create(now)
-        val slots = orderedQuotas(snapshot, store.loadQuotaOrder())
+    fun updatePanorama(context: Context, manager: AppWidgetManager, ids: IntArray) =
+        bindPanorama(context, manager, ids, loadData(context))
+
+    private fun bindPanorama(context: Context, manager: AppWidgetManager, ids: IntArray, data: WidgetData) {
+        val (snapshot, slots, now, footer) = data
         val codexBal = snapshot.credits.codexCredits
         val creditCount = snapshot.credits.codexResetCredits.availableCount
         val aiCredits = snapshot.credits.antigravityAiCredits.remainingAmount
@@ -206,12 +233,7 @@ object ManaWidgetUpdater {
                 append("点 ${codexBal.formatShortZh()} · ")
             }
             append("券 $creditCount")
-            if (aiCredits != null) append(" · 币 ${aiCredits.roundToInt()}")
-        }
-        val footer = if (snapshot.isDemo) {
-            "示例预览 · 点击打开配置 PC 伴侣或 ntfy"
-        } else {
-            "同步：${store.lastSyncSource()} · ${TimeFormatters.formatRelativeAge(store.lastSyncAt(), now)}"
+            if (aiCredits != null && aiCredits.isFinite()) append(" · 币 ${aiCredits.roundToInt()}")
         }
 
         for (id in ids) {
@@ -219,7 +241,7 @@ object ManaWidgetUpdater {
             views.setOnClickPendingIntent(android.R.id.background, openAppIntent(context))
             views.setOnClickPendingIntent(
                 R.id.widget_refresh_btn,
-                refreshIntent(context, PanoramaManaWidgetProvider::class.java, 2102),
+                refreshIntent(context, 2102),
             )
             views.setTextViewText(R.id.widget_credits_badge, badgeText)
             bindSlot(views, R.id.p_slot1_label, R.id.p_slot1_pct, R.id.p_slot1_bar, R.id.p_slot1_reset, slots.getOrNull(0), now)
@@ -227,7 +249,7 @@ object ManaWidgetUpdater {
             bindSlot(views, R.id.p_slot3_label, R.id.p_slot3_pct, R.id.p_slot3_bar, R.id.p_slot3_reset, slots.getOrNull(2), now)
             bindSlot(views, R.id.p_slot4_label, R.id.p_slot4_pct, R.id.p_slot4_bar, R.id.p_slot4_reset, slots.getOrNull(3), now)
             views.setTextViewText(R.id.widget_footer, footer)
-            manager.updateAppWidget(id, views)
+            data.publish(manager, id, views)
         }
     }
 }

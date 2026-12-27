@@ -16,6 +16,8 @@
     <application
         android:name=".ManaApplication"
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
@@ -46,13 +48,16 @@
             tools:replace="android:screenOrientation" />
 
         <receiver
+            android:name=".widget.ManaWidgetRefreshReceiver"
+            android:exported="false" />
+
+        <receiver
             android:name=".widget.CompactManaWidgetProvider"
             android:exported="true"
             android:label="@string/widget_compact_name">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.mana.app.ACTION_WIDGET_REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"
@@ -66,7 +71,6 @@
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
                 <action android:name="miui.appwidget.action.APPWIDGET_UPDATE" />
-                <action android:name="moe.mana.app.ACTION_WIDGET_REFRESH" />
             </intent-filter>
             <meta-data
                 android:name="android.appwidget.provider"

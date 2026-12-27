@@ -40,16 +40,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,10 +73,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastCoerceIn
-import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import moe.mana.app.glass.animation.DampedDragAnimation
 import moe.mana.app.glass.animation.InteractiveHighlight
@@ -95,6 +91,7 @@ import top.yukonga.miuix.kmp.blur.highlight.LightPosition
 import top.yukonga.miuix.kmp.blur.highlight.LightSource
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.blur.sensor.DeviceTilt
 import top.yukonga.miuix.kmp.blur.sensor.rememberDeviceTilt
 import kotlin.math.PI
 import kotlin.math.abs
@@ -132,10 +129,11 @@ private const val GRAVITY_DIR_THRESHOLD_SQ = 0.01f
 @Composable
 private fun rememberGravityRotatedHighlight(
     base: Highlight,
+    tiltState: State<DeviceTilt>,
     extraDegrees: Float = 0f,
 ): Highlight {
     val baseStyle = base.style as BloomStroke
-    val tilt by rememberDeviceTilt()
+    val tilt by tiltState
     val rotatedPrimary = remember(tilt, baseStyle.primaryLight, extraDegrees) {
         val basePrimary = baseStyle.primaryLight
         val gx = tilt.gravityX
@@ -197,7 +195,7 @@ private fun RowScope.FloatingBottomBarItem(
 @Composable
 private fun FloatingBottomBar(
     modifier: Modifier = Modifier,
-    selectedIndex: () -> Int,
+    selectedIndex: Int,
     onSelected: (index: Int) -> Unit,
     backdrop: Backdrop,
     tabsCount: Int,
@@ -235,7 +233,8 @@ private fun FloatingBottomBar(
         }
     }
 
-    var currentIndex by remember(selectedIndex) { mutableIntStateOf(selectedIndex()) }
+    val latestSelected by rememberUpdatedState(selectedIndex)
+    val latestOnSelected by rememberUpdatedState(onSelected)
 
     class DampedDragAnimationHolder {
         var instance: DampedDragAnimation? = null
@@ -243,9 +242,17 @@ private fun FloatingBottomBar(
     val holder = remember { DampedDragAnimationHolder() }
 
     val dampedDragAnimation = remember(animationScope, tabsCount, density, isLtr) {
+        fun DampedDragAnimation.finishDrag(target: Float?) {
+            val index = settleGlassDrag(latestSelected, tabsCount, target, latestOnSelected)
+            settleToValue(index.toFloat())
+            animationScope.launch {
+                offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
+            }
+        }
+
         DampedDragAnimation(
             animationScope = animationScope,
-            initialValue = selectedIndex().toFloat(),
+            initialValue = selectedIndex.toFloat(),
             valueRange = 0f..(tabsCount - 1).toFloat(),
             visibilityThreshold = 0.001f,
             initialScale = 1f,
@@ -263,14 +270,8 @@ private fun FloatingBottomBar(
                 globalTouchX in 0f..totalWidthPx
             },
             onDragStarted = {},
-            onDragStopped = {
-                val targetIndex = targetValue.fastRoundToInt().fastCoerceIn(0, tabsCount - 1)
-                currentIndex = targetIndex
-                animateToValue(targetIndex.toFloat())
-                animationScope.launch {
-                    offsetAnimation.animateTo(0f, spring(1f, 300f, 0.5f))
-                }
-            },
+            onDragStopped = { finishDrag(targetValue) },
+            onDragCancelled = { finishDrag(null) },
             onDrag = { _, dragAmount ->
                 if (tabWidthPx > 0) {
                     updateValue(
@@ -285,13 +286,11 @@ private fun FloatingBottomBar(
         ).also { holder.instance = it }
     }
 
-    LaunchedEffect(selectedIndex) {
-        snapshotFlow { selectedIndex() }.collectLatest { currentIndex = it }
-    }
-    LaunchedEffect(dampedDragAnimation) {
-        snapshotFlow { currentIndex }.drop(1).collectLatest { index ->
-            dampedDragAnimation.animateToValue(index.toFloat())
-            onSelected(index)
+    // Selection from the parent only moves the indicator. Never echo it back as a tap.
+    LaunchedEffect(dampedDragAnimation, selectedIndex) {
+        val target = selectedIndex.toFloat()
+        if (dampedDragAnimation.targetValue != target) {
+            dampedDragAnimation.animateToValue(target)
         }
     }
 
@@ -308,8 +307,9 @@ private fun FloatingBottomBar(
         )
     }
 
-    val baseHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = -45f)
-    val pillHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, extraDegrees = 90f)
+    val tiltState = rememberDeviceTilt()
+    val baseHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, tiltState, extraDegrees = -45f)
+    val pillHighlight = rememberGravityRotatedHighlight(iosIndicatorSpecular, tiltState, extraDegrees = 90f)
     val combinedBackdrop = rememberCombinedBackdrop(backdrop, tabsBackdrop)
 
     Box(
@@ -501,9 +501,6 @@ fun ManaLiquidBottomBar(
     onSurface: Color,
 ) {
     val selectedIndex = selected.coerceIn(labels.indices)
-    val latestSelected = rememberUpdatedState(selectedIndex)
-    val latestSelect = rememberUpdatedState(onSelect)
-    val selectedIndexReader = remember { { latestSelected.value } }
     val view = LocalView.current
     var accelerated by remember(view) { mutableStateOf(view.isHardwareAccelerated) }
     DisposableEffect(view) {
@@ -525,11 +522,11 @@ fun ManaLiquidBottomBar(
         if (fullGlass) backdrop.samplingConsumers++
         onDispose { if (fullGlass) backdrop.samplingConsumers-- }
     }
-    if (Build.VERSION.SDK_INT >= 33 && fullGlass && source != null) {
+    if (Build.VERSION.SDK_INT >= 33 && fullGlass) {
         FloatingBottomBar(
             modifier = modifier.selectableGroup(),
-            selectedIndex = selectedIndexReader,
-            onSelected = { latestSelect.value(it) },
+            selectedIndex = selectedIndex,
+            onSelected = onSelect,
             backdrop = source,
             tabsCount = labels.size,
             isInDark = dark,
@@ -539,7 +536,7 @@ fun ManaLiquidBottomBar(
         ) {
             labels.forEachIndexed { index, label ->
                 FloatingBottomBarItem(
-                    onClick = { latestSelect.value(index) },
+                    onClick = { onSelect(index) },
                     modifier = Modifier.widthIn(min = 74.dp).semantics { this.selected = index == selectedIndex },
                 ) {
                     ManaTabIcon(index, LocalContentColor.current)
@@ -579,7 +576,7 @@ fun ManaLiquidBottomBar(
                             role = Role.Tab,
                             interactionSource = remember { MutableInteractionSource() },
                             indication = LocalIndication.current,
-                            onClick = { latestSelect.value(index) },
+                            onClick = { onSelect(index) },
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(1.dp, Alignment.CenterVertically),

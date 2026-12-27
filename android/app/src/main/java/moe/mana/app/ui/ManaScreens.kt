@@ -95,6 +95,7 @@ import androidx.compose.ui.unit.sp
 import moe.mana.app.BuildConfig
 import moe.mana.app.R
 import moe.mana.app.data.TimeFormatters
+import moe.mana.app.data.isCleartextLan
 import moe.mana.app.glass.ManaLiquidBottomBar
 import moe.mana.app.glass.glassBackdrop
 import moe.mana.app.glass.rememberGlassBackdrop
@@ -179,11 +180,13 @@ fun ManaRootScreen(
                                 ManaTab.RADAR -> RadarTab(state = state)
                                 ManaTab.SETTINGS -> SettingsTab(
                                     state = state,
-                                    onSaveLocal = { controller.saveLocalConfig(it) },
+                                    onEditDraft = controller::editDraft,
+                                    onSaveDraft = controller::saveDraft,
+                                    onPreference = controller::updatePreferences,
                                     onScanPairing = onScanPairing,
                                     onPastePairing = controller::pastePairing,
                                     onTestConn = controller::testConnection,
-                                    onUpdateRemote = controller::updateRemoteSettings,
+                                    onUpdateRemote = { change -> controller.updateRemoteSettings(state.config.pairingRevision, change) },
                                     onReloadRemote = controller::loadRemoteSettings,
                                     onTestPush = controller::triggerTestPush,
                                     onRefreshFcm = { controller.syncFcmToken(force = true) },
@@ -262,6 +265,7 @@ private fun PairingPrompt(dialog: PairingDialog, controller: ManaController) {
             Text(
                 when (dialog) {
                     PairingDialog.Paste -> "粘贴配对链接"
+                    PairingDialog.ConfirmLan -> "重新信任当前局域网？"
                     is PairingDialog.Review -> "确认配对"
                     is PairingDialog.Message -> "电脑配对"
                 },
@@ -291,8 +295,19 @@ private fun PairingPrompt(dialog: PairingDialog, controller: ManaController) {
                         Text("远程地址：${pairing.remote.ifBlank { "未设置" }}")
                         Text("伴侣令牌：$prefix••••")
                         Text("确认后将替换当前地址和令牌，并立即同步。请仅配对你信任的电脑。", color = p.warnAmber)
+                        if (pairing.lan.isCleartextLan()) {
+                            Text(
+                                if (pairing.remote.isBlank()) "确认即信任当前 Wi-Fi 或以太网。HTTP 将明文发送令牌，切换网络或进程重启后需重新确认。"
+                                else "默认只走 HTTPS 中继，可在设置中单独授权当前局域网。",
+                                color = p.warnAmber,
+                            )
+                        }
                     }
                 }
+                PairingDialog.ConfirmLan -> Text(
+                    "上次授权已失效。确认后，手机可在当前 Wi-Fi 或以太网上通过 HTTP 明文发送令牌。若只想用 HTTPS，请取消并关闭局域网 HTTP 开关。",
+                    color = p.warnAmber,
+                )
                 is PairingDialog.Message -> Text(dialog.text)
             }
         },
@@ -305,6 +320,7 @@ private fun PairingPrompt(dialog: PairingDialog, controller: ManaController) {
                 is PairingDialog.Review -> Button(onClick = { controller.confirmPairing(dialog) }) {
                     Text("确认配对")
                 }
+                PairingDialog.ConfirmLan -> Button(onClick = controller::confirmLan) { Text("信任并保存") }
                 is PairingDialog.Message -> TextButton(onClick = controller::dismissPairing) { Text("知道了") }
             }
         },
@@ -349,7 +365,7 @@ private fun ManaTopBar(
                 Spacer(Modifier.width(8.dp))
                 val badgeColor = when {
                     state.snapshot.isDemo -> p.geminiGold
-                    state.errorMessage != null -> p.warnAmber
+                    state.errorMessage != null || state.snapshot.isOffline -> p.warnAmber
                     else -> p.codexGreen
                 }
                 Box(
@@ -372,7 +388,8 @@ private fun ManaTopBar(
                 } else {
                     append("更新 ")
                     append(TimeFormatters.formatRelativeAge(state.lastSyncAt, state.nowEpochSeconds))
-                    if (state.fcmRegisteredAt > 0L) {
+                    state.calibrationStatus?.let { append(" · $it") }
+                    if (state.fcmRegistration?.ready == true) {
                         append(" · FCM 就绪")
                     } else {
                         append(" · ntfy ")
@@ -550,10 +567,10 @@ private fun QuotasTab(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 168.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        item(key = "__hero__") {
+        item(key = 0) {
             SummaryHeroCard(state = state)
         }
-        item(key = "__filters__") {
+        item(key = 1) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("all" to "全部蓝条", "codex" to "Codex", "antigravity" to "Gemini / AGY").forEach { (key, label) ->
@@ -590,7 +607,7 @@ private fun QuotasTab(
             }
         }
         if (filtered.isEmpty()) {
-            item(key = "__empty__") {
+            item(key = 2) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1501,11 +1518,13 @@ private fun EventCard(event: ManaEvent, nowEpoch: Long, isUnread: Boolean = fals
 @Composable
 private fun SettingsTab(
     state: ManaUiState,
-    onSaveLocal: (LocalAppConfig) -> Unit,
+    onEditDraft: (ConnectionDraft) -> Unit,
+    onSaveDraft: () -> Unit,
+    onPreference: ((LocalAppConfig) -> LocalAppConfig) -> Unit,
     onScanPairing: () -> Unit,
     onPastePairing: () -> Unit,
     onTestConn: () -> Unit,
-    onUpdateRemote: (DaemonSettings) -> Unit,
+    onUpdateRemote: ((DaemonSettings) -> DaemonSettings) -> Unit,
     onReloadRemote: () -> Unit,
     onTestPush: (String) -> Unit,
     onRefreshFcm: () -> Unit,
@@ -1514,37 +1533,9 @@ private fun SettingsTab(
     val p = LocalManaPalette.current
     val context = LocalContext.current
 
-    var primaryUrl by remember(state.pairingRevision, state.config.primaryBaseUrl) { mutableStateOf(state.config.primaryBaseUrl) }
-    var lanUrl by remember(state.pairingRevision, state.config.lanBaseUrl) { mutableStateOf(state.config.lanBaseUrl) }
-    var bearerToken by remember(state.pairingRevision, state.config.bearerToken) { mutableStateOf(state.config.bearerToken) }
-    var ntfyUrl by remember(state.config.ntfyTopicUrl) { mutableStateOf(state.config.ntfyTopicUrl) }
-    var ntfyToken by remember(state.config.ntfyToken) { mutableStateOf(state.config.ntfyToken) }
-    var ntfyFallbackPoll by remember(state.config.ntfyFallbackPollEnabled) { mutableStateOf(state.config.ntfyFallbackPollEnabled) }
-    var localNotif by remember(state.config.localNotificationsEnabled) { mutableStateOf(state.config.localNotificationsEnabled) }
-    var followSystem by remember(state.config.followSystemTheme) { mutableStateOf(state.config.followSystemTheme) }
-    var forceDark by remember(state.config.forceDarkTheme) { mutableStateOf(state.config.forceDarkTheme) }
-    var liquidGlass by remember(state.config.liquidGlassEnabled) { mutableStateOf(state.config.liquidGlassEnabled) }
-
-    fun draftConfig(
-        nextNtfyFallback: Boolean = ntfyFallbackPoll,
-        nextLocalNotif: Boolean = localNotif,
-        nextFollowSystem: Boolean = followSystem,
-        nextForceDark: Boolean = forceDark,
-        nextLiquidGlass: Boolean = liquidGlass,
-    ) = state.config.copy(
-        primaryBaseUrl = primaryUrl,
-        lanBaseUrl = lanUrl,
-        bearerToken = bearerToken,
-        ntfyTopicUrl = ntfyUrl,
-        ntfyToken = ntfyToken,
-        ntfyFallbackPollEnabled = nextNtfyFallback,
-        localNotificationsEnabled = nextLocalNotif,
-        followSystemTheme = nextFollowSystem,
-        forceDarkTheme = nextForceDark,
-        liquidGlassEnabled = nextLiquidGlass,
-    )
-
-    val remote = state.remoteSettings ?: DaemonSettings(ntfyMode = state.snapshot.daemon.ntfyMode)
+    val draft = state.draft
+    val config = state.config
+    val remote = state.remoteSettings
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1569,30 +1560,41 @@ private fun SettingsTab(
                     OutlinedButton(onClick = onPastePairing) { Text("粘贴配对链接") }
                 }
                 OutlinedTextField(
-                    value = lanUrl,
-                    onValueChange = { lanUrl = it },
-                    label = { Text("局域网地址（优先尝试，如 http://192.168.x.x:18745）") },
+                    value = draft.lanBaseUrl,
+                    onValueChange = { onEditDraft(draft.copy(lanBaseUrl = it, allowCleartextLan = false)) },
+                    label = { Text("局域网地址（如 http://192.168.x.x:18745）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = primaryUrl,
-                    onValueChange = { primaryUrl = it },
-                    label = { Text("远程地址（VPS 反代 / Tailscale / WireGuard）") },
+                    value = draft.primaryBaseUrl,
+                    onValueChange = { onEditDraft(draft.copy(primaryBaseUrl = it)) },
+                    label = { Text("远程地址（非回环须使用 HTTPS）") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
-                    value = bearerToken,
-                    onValueChange = { bearerToken = it },
+                    value = draft.bearerToken,
+                    onValueChange = { onEditDraft(draft.copy(bearerToken = it)) },
                     label = { Text("伴侣 Bearer Token") },
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.fillMaxWidth(),
                 )
+                if (draft.lanBaseUrl.trim().isCleartextLan()) {
+                    RuleToggleRow(
+                        title = "信任当前局域网并允许 HTTP",
+                        subtitle = "保存时授权本次 Wi-Fi 或以太网，HTTP 会明文发送令牌。优先使用 HTTPS 中继，切换网络或进程重启后请重新保存。",
+                        checked = draft.allowCleartextLan,
+                        onToggle = { onEditDraft(draft.copy(allowCleartextLan = it)) },
+                    )
+                }
+                if (draft != ConnectionDraft(config)) {
+                    Text("连接草稿尚未保存，后台同步仍使用原配置。", color = p.warnAmber, fontSize = 12.sp)
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { onSaveLocal(draftConfig()) },
+                        onClick = onSaveDraft,
                         colors = ButtonDefaults.buttonColors(containerColor = p.manaCyan, contentColor = Color(0xFF04131A)),
                     ) {
                         Text("保存配置", fontWeight = FontWeight.Bold)
@@ -1606,7 +1608,7 @@ private fun SettingsTab(
 
         // 2. Google FCM Background-Free Push
         if (BuildConfig.FCM_CONFIGURED) item {
-            val fcmOk = state.fcmRegisteredAt > 0L
+            val fcmOk = state.fcmRegistration?.ready == true
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1627,7 +1629,7 @@ private fun SettingsTab(
                             .padding(horizontal = 8.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = if (fcmOk) "已就绪" else "待绑定",
+                            text = if (fcmOk) "已就绪" else if (state.fcmRegistration?.enabled == false) "未启用" else "待绑定",
                             color = if (fcmOk) p.codexGreen else p.warnAmber,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -1635,7 +1637,7 @@ private fun SettingsTab(
                     }
                 }
                 Text(
-                    text = state.fcmStatusText,
+                    text = state.fcmRegistration?.message ?: state.fcmStatusText,
                     color = if (fcmOk) p.manaCyan else p.textSecondary,
                     fontSize = 12.sp,
                 )
@@ -1685,13 +1687,14 @@ private fun SettingsTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     NtfyMode.entries.forEach { mode ->
                         FilterChip(
-                            selected = remote.ntfyMode == mode,
-                            onClick = { onUpdateRemote(remote.copy(ntfyMode = mode)) },
+                            selected = remote?.ntfyMode == mode,
+                            enabled = remote != null,
+                            onClick = { onUpdateRemote { it.copy(ntfyMode = mode) } },
                             label = { Text(mode.labelZh, fontSize = 12.sp) },
                         )
                     }
                 }
-                Text(remote.ntfyMode.descZh, color = p.manaCyan, fontSize = 11.sp)
+                Text(remote?.ntfyMode?.descZh ?: "读取 PC 状态后才能修改远程规则", color = p.manaCyan, fontSize = 11.sp)
 
                 HorizontalDivider(color = p.chipBg)
 
@@ -1705,25 +1708,22 @@ private fun SettingsTab(
                         Text("PC 服务不可达时直接从 ntfy 拉取推送记录", color = p.textSecondary, fontSize = 11.sp)
                     }
                     Switch(
-                        checked = ntfyFallbackPoll,
-                        onCheckedChange = {
-                            ntfyFallbackPoll = it
-                            onSaveLocal(draftConfig(nextNtfyFallback = it))
-                        },
+                        checked = config.ntfyFallbackPollEnabled,
+                        onCheckedChange = { value -> onPreference { it.copy(ntfyFallbackPollEnabled = value) } },
                     )
                 }
 
-                if (ntfyFallbackPoll) {
+                if (config.ntfyFallbackPollEnabled || draft.ntfyTopicUrl.isNotBlank() || draft.ntfyToken.isNotBlank()) {
                     OutlinedTextField(
-                        value = ntfyUrl,
-                        onValueChange = { ntfyUrl = it },
+                        value = draft.ntfyTopicUrl,
+                        onValueChange = { onEditDraft(draft.copy(ntfyTopicUrl = it)) },
                         label = { Text("ntfy Topic URL（如 https://ntfy.sh/你的主题）") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     OutlinedTextField(
-                        value = ntfyToken,
-                        onValueChange = { ntfyToken = it },
+                        value = draft.ntfyToken,
+                        onValueChange = { onEditDraft(draft.copy(ntfyToken = it)) },
                         label = { Text("ntfy Token（可选，私有主题填写）") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
@@ -1754,7 +1754,7 @@ private fun SettingsTab(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("提醒规则与本地外观", color = p.textPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                Text(
+                if (remote != null) Text(
                     text = "下降步长：5h 窗口 >${remote.lowQuotaThresholdPercent.roundToInt()}% 每降 ${remote.shortWindowDropStepPercent.roundToInt()}% / 低额每降 ${remote.shortWindowLowDropStepPercent.roundToInt()}%；7天窗口 >${remote.lowQuotaThresholdPercent.roundToInt()}% 每降 ${remote.quotaDropStepPercent.roundToInt()}% / 低额每降 ${remote.lowQuotaDropStepPercent.roundToInt()}%",
                     color = p.manaCyan,
                     fontSize = 11.sp,
@@ -1762,63 +1762,55 @@ private fun SettingsTab(
                 RuleToggleRow(
                     title = "手机本地通知提醒",
                     subtitle = "同步到新事件时走 Android 分级通知栏弹窗",
-                    checked = localNotif,
-                    onToggle = {
-                        localNotif = it
-                        onSaveLocal(draftConfig(nextLocalNotif = it))
-                    },
+                    checked = config.localNotificationsEnabled,
+                    onToggle = { value -> onPreference { it.copy(localNotificationsEnabled = value) } },
                 )
                 RuleToggleRow(
                     title = "额度重置通知（PC 伴侣）",
                     subtitle = "确认回蓝或新周期开始时推送",
-                    checked = remote.resetNotificationsEnabled,
-                    onToggle = { onUpdateRemote(remote.copy(resetNotificationsEnabled = it)) },
+                    checked = remote?.resetNotificationsEnabled == true,
+                    enabled = remote != null,
+                    onToggle = { value -> onUpdateRemote { it.copy(resetNotificationsEnabled = value) } },
                 )
                 RuleToggleRow(
                     title = "重置时间变更通知（PC 伴侣）",
                     subtitle = "变化超过 120 秒提醒，自动过滤满额闲置滚动估算",
-                    checked = remote.resetTimeNotificationsEnabled,
-                    onToggle = { onUpdateRemote(remote.copy(resetTimeNotificationsEnabled = it)) },
+                    checked = remote?.resetTimeNotificationsEnabled == true,
+                    enabled = remote != null,
+                    onToggle = { value -> onUpdateRemote { it.copy(resetTimeNotificationsEnabled = value) } },
                 )
                 RuleToggleRow(
                     title = "重置券发现与到期提醒",
                     subtitle = "72h / 24h / 6h / 1h 分档提醒",
-                    checked = remote.creditExpiryNotificationsEnabled,
-                    onToggle = { onUpdateRemote(remote.copy(creditExpiryNotificationsEnabled = it)) },
+                    checked = remote?.creditExpiryNotificationsEnabled == true,
+                    enabled = remote != null,
+                    onToggle = { value -> onUpdateRemote { it.copy(creditExpiryNotificationsEnabled = value) } },
                 )
                 RuleToggleRow(
                     title = "Codex Radar 重要情报推送",
                     subtitle = "仅推重置台账、发卡补偿与故障通报；普通资讯静默进雷达页",
-                    checked = remote.radarNotificationsEnabled,
-                    onToggle = { onUpdateRemote(remote.copy(radarNotificationsEnabled = it)) },
+                    checked = remote?.radarNotificationsEnabled == true,
+                    enabled = remote != null,
+                    onToggle = { value -> onUpdateRemote { it.copy(radarNotificationsEnabled = value) } },
                 )
                 RuleToggleRow(
                     title = "液态玻璃效果",
                     subtitle = "毛玻璃卡片与悬浮玻璃底栏（需 Android 13+）",
-                    checked = liquidGlass,
-                    onToggle = {
-                        liquidGlass = it
-                        onSaveLocal(draftConfig(nextLiquidGlass = it))
-                    },
+                    checked = config.liquidGlassEnabled,
+                    onToggle = { value -> onPreference { it.copy(liquidGlassEnabled = value) } },
                 )
                 RuleToggleRow(
                     title = "跟随系统深浅色",
                     subtitle = "关闭后可手动切换深色或浅色界面",
-                    checked = followSystem,
-                    onToggle = {
-                        followSystem = it
-                        onSaveLocal(draftConfig(nextFollowSystem = it))
-                    },
+                    checked = config.followSystemTheme,
+                    onToggle = { value -> onPreference { it.copy(followSystemTheme = value) } },
                 )
-                if (!followSystem) {
+                if (!config.followSystemTheme) {
                     RuleToggleRow(
                         title = "深色主题",
                         subtitle = "手动固定为深色界面",
-                        checked = forceDark,
-                        onToggle = {
-                            forceDark = it
-                            onSaveLocal(draftConfig(nextForceDark = it))
-                        },
+                        checked = config.forceDarkTheme,
+                        onToggle = { value -> onPreference { it.copy(forceDarkTheme = value) } },
                     )
                 }
             }
@@ -1856,6 +1848,7 @@ private fun RuleToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
+    enabled: Boolean = true,
     onToggle: (Boolean) -> Unit,
 ) {
     val p = LocalManaPalette.current
@@ -1870,7 +1863,7 @@ private fun RuleToggleRow(
             Text(title, color = p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
             Text(subtitle, color = p.textSecondary, fontSize = 11.sp)
         }
-        Switch(checked = checked, onCheckedChange = onToggle)
+        Switch(checked = checked, enabled = enabled, onCheckedChange = onToggle)
     }
 }
 
@@ -1886,6 +1879,10 @@ private fun ManualCalibrationDialog(
     var resetInHours by remember { mutableStateOf("5") }
     var durationMins by remember { mutableIntStateOf(300) }
     var aiCreditsText by remember { mutableStateOf("") }
+    val hours = resetInHours.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0 && it < (Long.MAX_VALUE - nowEpoch) / 3600.0 }
+    val aiCredits = aiCreditsText.toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 }
+    val invalidHours = resetInHours.isNotBlank() && hours == null
+    val invalidCredits = aiCreditsText.isNotBlank() && aiCredits == null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -1924,6 +1921,7 @@ private fun ManualCalibrationDialog(
                 Slider(value = remaining, onValueChange = { remaining = it }, valueRange = 0f..100f)
                 OutlinedTextField(
                     value = resetInHours,
+                    isError = invalidHours,
                     onValueChange = { resetInHours = it },
                     label = { Text("距重置还有多少小时（支持小数）") },
                     singleLine = true,
@@ -1931,6 +1929,7 @@ private fun ManualCalibrationDialog(
                 )
                 OutlinedTextField(
                     value = aiCreditsText,
+                    isError = invalidCredits,
                     onValueChange = { aiCreditsText = it },
                     label = { Text("AI Credits 余额（可选）") },
                     singleLine = true,
@@ -1940,9 +1939,9 @@ private fun ManualCalibrationDialog(
         },
         confirmButton = {
             Button(
+                enabled = !invalidHours && !invalidCredits && remaining.isFinite(),
                 onClick = {
-                    val hrs = resetInHours.toDoubleOrNull()
-                    val resetsAt = if (hrs != null && hrs > 0) nowEpoch + (hrs * 3600.0).toLong() else null
+                    val resetsAt = if (hours != null && hours > 0) nowEpoch + (hours * 3600.0).toLong() else null
                     onSubmit(
                         ManualCalibrationRequest(
                             bucketId = bucketId.ifBlank { "gemini-custom" },
@@ -1951,7 +1950,7 @@ private fun ManualCalibrationDialog(
                             durationMinutes = durationMins,
                             remainingPercent = remaining.toDouble(),
                             resetsAtEpochSeconds = resetsAt,
-                            aiCreditsRemaining = aiCreditsText.toDoubleOrNull(),
+                            aiCreditsRemaining = aiCredits,
                         )
                     )
                 }
