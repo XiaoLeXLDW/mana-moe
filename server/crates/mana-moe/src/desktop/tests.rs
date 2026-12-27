@@ -184,7 +184,7 @@ async fn cancelled_switch_probes_only_the_destination_and_recovers_an_independen
         .route(
             "/api/v1/relay/token",
             post(move |h: HeaderMap, Json(body): Json<Value>| async move {
-                assert_eq!(h["authorization"], "Bearer destination-current");
+                assert_eq!(h["authorization"], "Bearer dest-cur");
                 assert_eq!(body["token"], expected);
                 tx.send(()).unwrap();
                 std::future::pending::<()>().await
@@ -198,7 +198,7 @@ async fn cancelled_switch_probes_only_the_destination_and_recovers_an_independen
             }),
         );
     let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let params = json!({"current_relay_token":"destination-current","relay":{"url":url,"token":token,"interval_seconds":37}});
+    let params = json!({"current_relay_token":"dest-cur","relay":{"url":url,"token":token,"interval_seconds":37}});
     let rpc = tokio::spawn({
         let app = app.clone();
         async move { dispatch(&app, "sync_relay_token", &params).await }
@@ -210,7 +210,7 @@ async fn cancelled_switch_probes_only_the_destination_and_recovers_an_independen
     rpc.abort();
     assert!(rpc.await.unwrap_err().is_cancelled());
     let state = read_json(&app.dir.join(PENDING))?;
-    assert!(!state.to_string().contains("destination-current"));
+    assert!(!state.to_string().contains("dest-cur"));
     assert!(!state.to_string().contains(relay::effective_token(&before)));
     assert_eq!(app.config(), before);
     assert!(recover_rotation(&app).await?);

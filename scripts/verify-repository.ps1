@@ -159,6 +159,8 @@ if (-not $SkipGitIndex) {
                 # Synthetic adapter ranking and pairing cases only.
                 if ($path -eq 'server/crates/mana-moe/src/pairing.rs' -and
                     $ip.Value -match '^(?:10\.0\.0\.[129]|172\.25\.1\.1|172\.20\.1\.3|192\.168\.99\.2|100\.70\.1\.1)$') { continue }
+                if ($path -in @('android/app/src/test/java/moe/mana/app/ManaContractTest.kt', 'android/app/src/test/java/moe/mana/app/PairingTest.kt') -and
+                    $ip.Value -match '^(?:10\.0\.0\.1|172\.16\.0\.1|172\.31\.255\.254|192\.168\.0\.5)$') { continue }
                 $issues.Add("Private IP in $path")
                 break
             }
