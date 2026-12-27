@@ -87,11 +87,24 @@ pub async fn run(dir: PathBuf, custom: bool, show: bool) -> Result<()> {
     let mut server = tokio::spawn(runtime::run(app.clone(), dir.clone(), async move {
         let _ = rx.await;
     }));
-    let ui = Ui { app, dir, custom };
+    let mut ui = Ui {
+        app,
+        dir,
+        custom,
+        writes: Default::default(),
+    };
 
-    let result = pump(&class, Some(&ui), show, String::new(), None, || {
+    let result = pump(&class, Some(&mut ui), show, String::new(), None, || {
         server.is_finished()
     });
+    // save_config may still need the HTTP accept loop to rebind the listener.
+    // Allow time for both a relay token change and its possible rollback.
+    if tokio::time::timeout(Duration::from_secs(30), ui.finish_writes())
+        .await
+        .is_err()
+    {
+        logs::error("Desktop writes timed out during shutdown");
+    }
     let _ = quit.send(());
     match tokio::time::timeout(Duration::from_secs(5), &mut server).await {
         Ok(out) => out??,
@@ -108,6 +121,7 @@ struct Ui {
     app: App,
     dir: PathBuf,
     custom: bool,
+    writes: tokio::task::JoinSet<()>,
 }
 
 pub fn preview(page: String, theme: Option<String>, screenshot: Option<PathBuf>) -> Result<()> {
@@ -210,7 +224,7 @@ fn remember(hwnd: HWND, ui: Option<&Ui>) {
 const STYLE: u32 = WS_OVERLAPPEDWINDOW & !WS_MAXIMIZEBOX | WS_CLIPCHILDREN;
 fn pump(
     class: &[u16],
-    ui: Option<&Ui>,
+    mut ui: Option<&mut Ui>,
     show: bool,
     query: String,
     screenshot: Option<&Path>,
@@ -229,7 +243,7 @@ fn pump(
             ..Default::default()
         };
         ensure!(RegisterClassW(&wc) != 0);
-        let r = bounds(ui);
+        let r = bounds(ui.as_deref());
         let hwnd = CreateWindowExW(
             0,
             class.as_ptr(),
@@ -247,12 +261,13 @@ fn pump(
         ensure!(!hwnd.is_null());
         chrome(hwnd, query.contains("theme=dark"));
         let created = RegisterWindowMessageW(w!("TaskbarCreated"));
-        let mut present = ui.is_some_and(|u| u.notify(hwnd, NIM_ADD, None));
-        if let Some(u) = ui {
+        let mut present = ui.as_ref().is_some_and(|u| u.notify(hwnd, NIM_ADD, None));
+        if let Some(u) = &ui {
             u.start(hwnd);
         }
         let (tx, rx) = std::sync::mpsc::channel();
         let profile = ui
+            .as_ref()
             .map(|u| u.dir.join("WebView2"))
             .unwrap_or_else(|| std::env::temp_dir().join("ManaMoe-Preview"));
         let view = match bridge::create(hwnd, profile, query, tx.clone()) {
@@ -277,10 +292,16 @@ fn pump(
         let mut ready = false;
         let mut pairing = false;
         let mut msg = MSG::default();
-        let mut result = Ok(());
+        let mut result = if screenshot.is_some() {
+            Err(anyhow::anyhow!(
+                "preview closed before screenshot was saved"
+            ))
+        } else {
+            Ok(())
+        };
         while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
             if msg.hwnd == hwnd && msg.message == ACTION {
-                let Some(u) = ui else {
+                let Some(u) = &ui else {
                     if msg.wParam != 7 {
                         continue;
                     }
@@ -318,9 +339,9 @@ fn pump(
                         }
                     }
                     5 => break,
-                    6 => remember(hwnd, ui),
+                    6 => remember(hwnd, ui.as_deref()),
                     7 => {
-                        remember(hwnd, ui);
+                        remember(hwnd, ui.as_deref());
                         if let Some(view) = &view {
                             let _ = view.set_visible(false);
                             let _ = view.evaluate_script("window.setWindowVisible?.(false)");
@@ -332,7 +353,7 @@ fn pump(
                 if finished() {
                     break;
                 }
-                if let Some(u) = ui
+                if let Some(u) = &ui
                     && last_tray.elapsed() >= Duration::from_secs(if present { 15 } else { 1 })
                 {
                     present = u.notify(hwnd, if present { NIM_MODIFY } else { NIM_ADD }, None);
@@ -356,7 +377,7 @@ fn pump(
                                 }
                                 Some("theme") => chrome(hwnd, v["params"]["dark"] == true),
                                 _ => {
-                                    if let Some(u) = ui {
+                                    if let Some(u) = &mut ui {
                                         u.request(hwnd, v, tx.clone());
                                     }
                                 }
@@ -378,17 +399,25 @@ fn pump(
                     }
                 }
             } else if msg.message == created && created != 0 {
-                present = ui.is_some_and(|u| u.notify(hwnd, NIM_ADD, None));
+                present = ui.as_ref().is_some_and(|u| u.notify(hwnd, NIM_ADD, None));
             } else {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
         }
+        drop(view);
         if let Some(u) = ui {
-            remember(hwnd, ui);
+            // The tray may have received Exit between IPC delivery and the next timer tick.
+            for event in rx.try_iter() {
+                if let Event::Request(v) = event
+                    && bridge::is_write(&v)
+                {
+                    u.request(hwnd, v, tx.clone());
+                }
+            }
+            remember(hwnd, Some(u));
             u.notify(hwnd, NIM_DELETE, None);
         }
-        drop(view);
         DestroyWindow(hwnd);
         result
     }

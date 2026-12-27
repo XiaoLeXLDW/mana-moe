@@ -88,13 +88,25 @@ impl SampleTracker {
 async fn watch_codex(app: App) {
     let mut rules = QuotaRules::default();
     let mut samples = SampleTracker::default();
+    let mut last_version = 0;
     loop {
-        let config = app.config();
+        let (config, version) = app.codex_config();
+        if version != last_version {
+            rules = QuotaRules::default();
+            samples = SampleTracker::default();
+            last_version = version;
+        }
         let start = Instant::now();
-        let ok = match codex::sample(&config["codex"]).await {
-            Ok(sample) => app.update_codex(&sample, &mut rules, start).await.is_ok(),
+        let ok = match codex::sample(&config).await {
+            Ok(sample) => app
+                .update_codex(&sample, &mut rules, start, version)
+                .await
+                .is_ok(),
             Err(_) => false,
         };
+        if app.codex_config().1 != version {
+            continue;
+        }
         let stale = !ok && app.snapshot()["daemon"]["stale"] == true;
         samples
             .update(
@@ -105,7 +117,7 @@ async fn watch_codex(app: App) {
             )
             .write();
         tokio::select! { _ = sleep(
-            Duration::try_from_secs_f64(rules.poll_interval(&config["codex"]))
+            Duration::try_from_secs_f64(rules.poll_interval(&config))
                 .unwrap_or(Duration::from_secs(30)),
         ) => (), _ = app.codex_refresh.notified() => () }
     }
@@ -124,6 +136,15 @@ enum RelayState {
 
 fn relay_failure(err: &anyhow::Error) -> (String, RelayState) {
     use RelayState::*;
+    if err.is::<relay::Incomplete>() {
+        return (err.to_string(), Rejected("Relay work incomplete"));
+    }
+    if err.is::<std::io::Error>() {
+        return (
+            "无法读写本地中继状态".into(),
+            Rejected("Relay state unavailable"),
+        );
+    }
     if let Some(e) = err.downcast_ref::<reqwest::Error>() {
         if e.is_timeout() {
             return ("请求超时".into(), Timeout);
@@ -189,6 +210,10 @@ impl RelayTracker {
 }
 
 pub(crate) async fn watch_relay(app: App) {
+    #[cfg(windows)]
+    if crate::desktop::recover_rotation(&app).await.is_err() {
+        logs::warn("Pending relay token rotation could not be confirmed");
+    }
     let mut state = RelayTracker::default();
     loop {
         let config = app.config();
@@ -207,10 +232,7 @@ pub(crate) async fn watch_relay(app: App) {
             }
         };
         state.transition(next).write();
-        let seconds = config["relay"]["interval_seconds"]
-            .as_u64()
-            .unwrap_or(5)
-            .max(3);
+        let seconds = relay::sync_interval_secs(&config);
         tokio::select! {
             _ = sleep(Duration::from_secs(seconds)) => (),
             _ = app.relay_refresh.notified() => (),
@@ -235,16 +257,15 @@ async fn poll_radar(app: &App, path: PathBuf) {
         app.update_radar(provider.snapshot());
         let config = app.config();
         if let Some(update) = provider.changes(&config) {
-            let recorded = match &update.event {
-                Some(event) => app
-                    .notifier
-                    .record(&config, event, "both", crate::app::now())
-                    .await
-                    .is_ok(),
-                None => true,
-            };
-            if recorded {
-                provider.accept(update);
+            match app.notifier.persist(update.event.as_slice(), now()) {
+                Ok(items) => {
+                    // No cancellation point between recording and advancing the cursor.
+                    provider.accept(update);
+                    if app.notifier.deliver_batch(app, &items).await.is_err() {
+                        logs::warn("Radar notification delivery state unavailable");
+                    }
+                }
+                Err(_) => logs::warn("Radar event persistence failed"),
             }
         }
         sleep(radar::interval(&config)).await;

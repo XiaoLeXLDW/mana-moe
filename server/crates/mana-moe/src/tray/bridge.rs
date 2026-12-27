@@ -1,6 +1,6 @@
 //! WebView2 is restricted to a single embedded document. No HTTP server exposes desktop RPC.
 use super::{Ui, copy, message, wide};
-use crate::{agy, desktop, pairing, startup};
+use crate::{agy, desktop, logs, pairing, startup};
 use anyhow::{Context, Result, ensure};
 use qrcodegen::{QrCode, QrCodeEcc};
 use serde_json::{Value, json};
@@ -21,6 +21,13 @@ const ORIGIN: &str = "https://mana.localhost/";
 pub enum Event {
     Request(Value),
     Reply(Value),
+}
+
+pub(super) fn is_write(request: &Value) -> bool {
+    matches!(
+        request["method"].as_str(),
+        Some("save_config" | "regenerate_token" | "sync_relay_token" | "test_ntfy" | "clear_logs")
+    )
 }
 
 struct Host(HWND);
@@ -228,7 +235,15 @@ impl Ui {
         Ok(Some(Value::Bool(true)))
     }
 
-    pub fn request(&self, hwnd: HWND, request: Value, tx: Sender<Event>) {
+    pub async fn finish_writes(&mut self) {
+        while let Some(result) = self.writes.join_next().await {
+            if result.is_err() {
+                logs::error("Desktop write task failed");
+            }
+        }
+    }
+
+    pub fn request(&mut self, hwnd: HWND, request: Value, tx: Sender<Event>) {
         let id = request["id"].clone();
         let method = request["method"].as_str().unwrap_or_default();
         let params = &request["params"];
@@ -244,7 +259,8 @@ impl Ui {
             Err(e) => reply(Err(e)),
             Ok(None) => {
                 let app = self.app.clone();
-                tokio::spawn(async move {
+                let write = is_write(&request);
+                let task = async move {
                     reply(
                         desktop::dispatch(
                             &app,
@@ -253,7 +269,17 @@ impl Ui {
                         )
                         .await,
                     );
-                });
+                };
+                if write {
+                    while let Some(result) = self.writes.try_join_next() {
+                        if result.is_err() {
+                            logs::error("Desktop write task failed");
+                        }
+                    }
+                    self.writes.spawn(task);
+                } else {
+                    tokio::spawn(task);
+                }
             }
         }
     }
@@ -262,6 +288,42 @@ impl Ui {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn shutdown_waits_for_listener_write_even_after_view_closes() {
+        use std::time::Duration;
+        use tokio::time::timeout;
+
+        let dir = std::env::temp_dir().join(format!("mana-tray-{}", getrandom::u64().unwrap()));
+        let mut ui = Ui {
+            app: crate::App::new(mana_core::config::default_config(), dir.clone()),
+            dir,
+            custom: true,
+            writes: Default::default(),
+        };
+        let (rebind, mut changes) = tokio::sync::mpsc::channel(1);
+        assert!(ui.app.rebind.set(rebind).is_ok());
+        let (tx, rx) = std::sync::mpsc::channel();
+        let request = json!({"method":"save_config","params":{"server":{"port":18746}}});
+        ui.request(std::ptr::null_mut(), request, tx);
+        drop(rx);
+        let limit = Duration::from_secs(3);
+        let change = timeout(limit, changes.recv()).await.unwrap().unwrap();
+        assert!(timeout(Duration::ZERO, ui.finish_writes()).await.is_err());
+        drop(change);
+        timeout(limit, ui.finish_writes()).await.unwrap();
+        assert!(ui.writes.is_empty());
+        for method in [
+            "regenerate_token",
+            "sync_relay_token",
+            "test_ntfy",
+            "clear_logs",
+        ] {
+            assert!(is_write(&json!({"method":method})));
+        }
+        assert!(!is_write(&json!({"method":"get_overview"})));
+    }
+
     #[test]
     fn only_the_loaded_document_can_navigate_or_call_rpc() {
         assert!(permitted(ORIGIN, ""));

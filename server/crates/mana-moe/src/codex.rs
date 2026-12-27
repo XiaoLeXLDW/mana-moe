@@ -4,14 +4,15 @@ use serde_json::{Value, json};
 use std::{
     env,
     path::{Path, PathBuf},
-    process::Stdio,
+    process::{Command, Stdio},
     time::Duration,
 };
 use tokio::{
-    io::{AsyncBufRead, AsyncBufReadExt, AsyncWrite, AsyncWriteExt, BufReader},
-    process::Command,
+    io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader},
     time::timeout,
 };
+
+const MAX_LINE_BYTES: usize = 2 * 1024 * 1024;
 
 #[cfg(windows)]
 fn executable(path: &Path) -> bool {
@@ -84,14 +85,19 @@ pub fn resolve_codex_executable(configured: &str) -> Option<PathBuf> {
 }
 
 #[cfg(windows)]
-fn child_job(child: &tokio::process::Child) -> Result<std::os::windows::io::OwnedHandle> {
-    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-    use windows_sys::Win32::System::JobObjects::*;
-    let process = child
-        .raw_handle()
-        .ok_or_else(|| anyhow!("Codex app-server exited"))?;
-    // SAFETY: CreateJobObject returns an owned handle; child remains alive
-    // for assignment. The kernel copies the sized limits struct synchronously.
+fn spawn_in_job(
+    command: &mut Command,
+) -> Result<(std::process::Child, std::os::windows::io::OwnedHandle)> {
+    use std::os::windows::{
+        io::{AsRawHandle, FromRawHandle, OwnedHandle},
+        process::{ChildExt, CommandExt},
+    };
+    use windows_sys::Win32::System::{
+        JobObjects::*,
+        Threading::{CREATE_NO_WINDOW, CREATE_SUSPENDED, ResumeThread},
+    };
+    // SAFETY: the job owns the new handle. The kernel copies the limits
+    // synchronously and child owns the process and thread handles throughout.
     unsafe {
         let raw = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         ensure!(!raw.is_null(), "Codex job unavailable");
@@ -107,11 +113,20 @@ fn child_job(child: &tokio::process::Child) -> Result<std::os::windows::io::Owne
             ) != 0,
             "Codex job setup failed"
         );
+        // Even a .cmd launcher must join the job before it can spawn descendants.
+        let mut child = command
+            .creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED)
+            .spawn()
+            .map_err(|_| anyhow!("Codex app-server unavailable"))?;
+        if AssignProcessToJobObject(job.as_raw_handle(), child.as_raw_handle()) == 0 {
+            let _ = child.kill();
+            bail!("Codex job assignment failed");
+        }
         ensure!(
-            AssignProcessToJobObject(job.as_raw_handle(), process) != 0,
-            "Codex job assignment failed"
+            ResumeThread(child.main_thread_handle().as_raw_handle()) != u32::MAX,
+            "Codex app-server resume failed"
         );
-        Ok(job)
+        Ok((child, job))
     }
 }
 
@@ -125,19 +140,19 @@ pub async fn sample(config: &Value) -> Result<Value> {
         .unwrap_or(Duration::from_secs(15));
     // std::process resolves .cmd/.bat launchers through cmd.exe on Windows.
     let mut command = Command::new(exe);
-    #[cfg(windows)]
-    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-    let mut child = command
+    command
         .args(["app-server", "--listen", "stdio://"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+        .stderr(Stdio::null());
+    // Closing the job also terminates the launcher tree on cancellation or error.
+    #[cfg(windows)]
+    let (mut child, job) = spawn_in_job(&mut command)?;
+    #[cfg(not(windows))]
+    let mut child = tokio::process::Command::from(command)
         .kill_on_drop(true)
         .spawn()
         .map_err(|_| anyhow!("Codex app-server unavailable"))?;
-    // Keep the entire launcher tree under the same cancellation policy.
-    #[cfg(windows)]
-    let _job = child_job(&child)?;
     let stdin = child
         .stdin
         .take()
@@ -146,7 +161,15 @@ pub async fn sample(config: &Value) -> Result<Value> {
         .stdout
         .take()
         .ok_or_else(|| anyhow!("Codex stdout unavailable"))?;
+    #[cfg(windows)]
+    let (stdin, stdout) = (
+        tokio::process::ChildStdin::from_std(stdin)?,
+        tokio::process::ChildStdout::from_std(stdout)?,
+    );
     let result = session(stdin, BufReader::new(stdout), wait).await;
+    #[cfg(windows)]
+    drop(job);
+    #[cfg(not(windows))]
     let _ = timeout(Duration::from_secs(2), child.kill()).await;
     result
 }
@@ -178,10 +201,13 @@ async fn session(
             let mut line = Vec::new();
             loop {
                 line.clear();
-                ensure!(
-                    reader.read_until(b'\n', &mut line).await? != 0,
-                    "Codex app-server exited"
-                );
+                // Limit the read itself, including an unterminated stream.
+                let n = (&mut reader)
+                    .take((MAX_LINE_BYTES + 1) as u64)
+                    .read_until(b'\n', &mut line)
+                    .await?;
+                ensure!(n != 0, "Codex app-server exited");
+                ensure!(n <= MAX_LINE_BYTES, "Codex app-server line too long");
                 let Ok(mut message) = serde_json::from_slice::<Value>(&line) else {
                     continue;
                 };
@@ -239,6 +265,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn limits_each_line_even_without_a_newline() {
+        let input = vec![b'x'; MAX_LINE_BYTES * 2];
+        let mut reader = input.as_slice();
+        let err = session(Vec::new(), &mut reader, Duration::from_secs(2))
+            .await
+            .unwrap_err();
+        assert_eq!(err.to_string(), "Codex app-server line too long");
+        assert_eq!(reader.len(), MAX_LINE_BYTES - 1);
+
+        let mut input = vec![b' '; MAX_LINE_BYTES - 1];
+        input.extend_from_slice(b"\n{\"id\":1}\n{\"id\":2}\n{\"id\":3,\"result\":42}\n");
+        let result = session(Vec::new(), &input[..], Duration::from_secs(2))
+            .await
+            .unwrap();
+        assert_eq!(result, 42);
+    }
+
+    #[tokio::test]
     async fn timeout_and_error_do_not_expose_rpc_details() {
         let (reader, _peer) = tokio::io::duplex(128);
         let err = session(
@@ -260,6 +304,52 @@ mod tests {
     fn prefers_explicit_file() {
         let path = env::current_exe().unwrap();
         assert_eq!(resolve_codex_executable(path.to_str().unwrap()), Some(path));
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn job_resumes_and_terminates_launcher() {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::{
+            Foundation::WAIT_OBJECT_0,
+            System::{JobObjects::IsProcessInJob, Threading::WaitForSingleObject},
+        };
+
+        let cmd = PathBuf::from(env::var_os("SystemRoot").unwrap())
+            .join("System32")
+            .join("cmd.exe");
+        let mut command = Command::new(cmd);
+        command
+            .args(["/d", "/q", "/c", "echo ready&set /p answer="])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let (mut child, job) = spawn_in_job(&mut command).unwrap();
+        let stdout = tokio::process::ChildStdout::from_std(child.stdout.take().unwrap()).unwrap();
+        let mut line = String::new();
+        timeout(
+            Duration::from_secs(10),
+            BufReader::new(stdout).read_line(&mut line),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+        assert_eq!(line.trim(), "ready");
+        // SAFETY: child owns the process handle even after the job closes.
+        unsafe {
+            let mut member = 0;
+            assert_ne!(
+                IsProcessInJob(child.as_raw_handle(), job.as_raw_handle(), &mut member),
+                0
+            );
+            assert_ne!(member, 0);
+            assert!(child.try_wait().unwrap().is_none());
+            drop(job);
+            assert_eq!(
+                WaitForSingleObject(child.as_raw_handle(), 3000),
+                WAIT_OBJECT_0
+            );
+        }
     }
 
     #[cfg(windows)]

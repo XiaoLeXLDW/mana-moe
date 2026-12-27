@@ -222,6 +222,38 @@ fn statusline_invalid_input_and_blocked_stdin_exit_successfully() {
 }
 
 #[test]
+fn invalid_relay_url_blocks_loading_without_exposing_credentials() {
+    let dir = location();
+    let path = dir.join("config.json");
+    let config = json!({
+        "server":{"token":"private-token"},
+        "relay":{"enabled":true,"url":"http://example.invalid/private-path"}
+    });
+    mana_core::atomic_json(&path, &config).unwrap();
+    let pair = cli(&dir).args(["pair", "--show-token"]).output().unwrap();
+    assert!(!pair.status.success() && pair.stdout.is_empty());
+    let error = String::from_utf8(pair.stderr).unwrap();
+    assert!(error.contains("relay.url") && !error.contains("private-"));
+
+    let mut child = cli(&dir)
+        .arg("statusline")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(br#"{"product":"antigravity"}"#)
+        .unwrap();
+    let hook = child.wait_with_output().unwrap();
+    assert!(hook.status.success() && hook.stdout.is_empty());
+    assert_eq!(mana_core::read_json(&path).unwrap(), config);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn setup_agy_migrates_or_requires_explicit_replacement() {
     let dir = location();
     fs::create_dir(&dir).unwrap();
@@ -234,36 +266,43 @@ fn setup_agy_migrates_or_requires_explicit_replacement() {
             .output()
             .unwrap()
     };
-    for (index, old) in [
-        r"C:\legacy\mana_statusline.cmd",
-        r#""C:\old bridge\mana_statusline.py" --arg"#,
-        r"other.exe C:\legacy\mana_statusline.cmd",
-        r#""C:\old\mana-moe.exe" statusline"#,
-        r"C:\old\mana-moe.exe statusline",
-        r#"@"C:\old path\mana-moe.exe" statusline"#,
-        r#"python.exe -IS -c "import subprocess as s,sys;p=s.run([r'C:\old path\MANA-MOE.EXE','statusline'],input=sys.stdin.buffer.read(),stdout=s.PIPE,creationflags=s.CREATE_NO_WINDOW);sys.stdout.buffer.write(p.stdout);sys.exit(p.returncode)""#,
+    for (index, (old, foreign)) in [
+        (r"C:\legacy\mana_statusline.cmd", false),
+        (r#""C:\old bridge\mana_statusline.py""#, false),
+        (r#""C:\old\mana-moe.exe" statusline"#, false),
+        (r"C:\old\mana-moe.exe statusline", false),
+        (r#"@"C:\old path\mana-moe.exe" statusline --data-dir "C:\old data""#, false),
+        (r#"python.exe -IS -c "import subprocess as s,sys;p=s.run([r'C:\old path\MANA-MOE.EXE','statusline'],input=sys.stdin.buffer.read(),stdout=s.PIPE,creationflags=s.CREATE_NO_WINDOW);sys.stdout.buffer.write(p.stdout);sys.exit(p.returncode)""#, false),
+        (r"other.exe C:\legacy\mana_statusline.cmd", true),
+        (r#""C:\old bridge\mana_statusline.py" --arg"#, true),
+        (r#"other.exe --token private-token "C:\old\mana-moe.exe" statusline"#, true),
+        (r#"python.exe -IS -c "print('mana-moe.exe statusline private-token')""#, true),
+        (r"C:\old\mana-moe.exe statusline && other.exe private-token", true),
     ]
-    .iter()
+    .into_iter()
     .enumerate()
     {
         let hook = json!({"type":"command","command":old,"stack_with_default":true});
         let raw = format!("\u{feff}{{ \"keep\": 42, \"statusLine\": {hook} }}\r\n");
         fs::write(&path, &raw).unwrap();
         let mut output = apply(&[]);
-        if index == 2 {
+        if foreign {
             assert!(!output.status.success());
             assert!(String::from_utf8_lossy(&output.stderr).contains("--replace"));
+            assert!(!String::from_utf8_lossy(&output.stderr).contains("private-token"));
+            assert!(output.stdout.is_empty());
             assert_eq!(fs::read(&path).unwrap(), raw.as_bytes());
             output = apply(&["--replace"]);
         }
         assert!(output.status.success(), "{output:?}");
         let report = String::from_utf8(output.stderr).unwrap();
-        assert!(report.contains(old));
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("private-token"));
         let backup = report
             .lines()
             .find_map(|line| line.strip_prefix("Backup: "))
             .unwrap();
         assert!(backup.starts_with(&format!("{}.mana-moe-backup-", path.display())));
+        assert_eq!(report.lines().collect::<Vec<_>>(), [format!("Backup: {backup}"), "Replaced statusLine".into()]);
         assert_eq!(fs::read(backup).unwrap(), raw.as_bytes());
         let saved = mana_core::read_json(&path).unwrap();
         assert_eq!(saved["keep"], 42);

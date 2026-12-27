@@ -23,6 +23,8 @@ pub struct App {
     state: Arc<Mutex<State>>,
     #[cfg(windows)]
     pub rebind: Arc<std::sync::OnceLock<tokio::sync::mpsc::Sender<crate::desktop::Change>>>,
+    #[cfg(windows)]
+    pub rotation: Arc<tokio::sync::Mutex<()>>,
     pub relay_refresh: Arc<tokio::sync::Notify>,
     pub radar_refresh: Arc<tokio::sync::Notify>,
     pub codex_refresh: Arc<tokio::sync::Notify>,
@@ -32,6 +34,7 @@ pub struct App {
 
 struct State {
     config: Value,
+    codex_version: u64,
     relay: Value,
     radar: Value,
     agy: Value,
@@ -61,6 +64,7 @@ impl App {
             .filter_map(|q| q["observed_at"].as_i64())
             .max();
         let state = State {
+            codex_version: 0,
             relay: Value::Null,
             radar: radar::initial_snapshot(&config),
             config,
@@ -75,6 +79,8 @@ impl App {
         Self {
             #[cfg(windows)]
             rebind: Arc::default(),
+            #[cfg(windows)]
+            rotation: Arc::default(),
             relay_refresh: Arc::default(),
             radar_refresh: Arc::default(),
             codex_refresh: Arc::default(),
@@ -86,6 +92,10 @@ impl App {
     }
     pub fn config(&self) -> Value {
         self.state.lock().unwrap().config.clone()
+    }
+    pub fn codex_config(&self) -> (Value, u64) {
+        let state = self.state.lock().unwrap();
+        (state.config["codex"].clone(), state.codex_version)
     }
     #[cfg(windows)]
     pub fn refresh(&self) {
@@ -131,7 +141,8 @@ impl App {
             state.radar = radar::initial_snapshot(&next);
             self.radar_refresh.notify_one();
         }
-        if previous["codex"]["executable"] != next["codex"]["executable"] {
+        if previous["codex"] != next["codex"] {
+            state.codex_version += 1;
             self.codex_refresh.notify_one();
         }
         if previous["antigravity"]["executable"] != next["antigravity"]["executable"] {
@@ -152,47 +163,38 @@ impl App {
         Ok(safe_settings(&state.config))
     }
     pub async fn ingest(&self, payload: &Value) -> Result<Value> {
-        self.ingest_from(payload, false).await
-    }
-    pub async fn ingest_from(&self, payload: &Value, relay: bool) -> Result<Value> {
-        let (response, events, time) = {
-            let mut state = self.state.lock().unwrap();
-            // Quota timestamps use whole seconds, but the recovery guard needs subsecond ticks.
-            let tick = chrono::Utc::now().timestamp_micros() as f64 / 1_000_000.;
-            let time = tick as i64;
-            let mut next = state.agy.clone();
-            let (count, changed, events) =
-                agy::ingest(&mut next, payload, &state.config["rules"], tick)
-                    .map_err(|_| anyhow!("invalid ingest"))?;
-            if changed {
-                atomic_json(&self.dir.join("antigravity-state.json"), &next)?;
-                state.agy = next;
-            }
-            if count > 0 || relay {
-                state.last_agy = Some(time);
-            }
-            (
-                json!({"ok":true,"updated_buckets":count,"observed_at":state.last_agy}),
-                events,
-                time,
-            )
-        };
-        self.record(events, time).await?;
+        let (response, items) = self.ingest_from(payload, false)?;
+        self.notifier.deliver_batch(self, &items).await?;
         Ok(response)
     }
-    async fn record(&self, events: Vec<Value>, time: i64) -> Result<()> {
-        for event in events {
-            self.notifier
-                .record(&self.config(), &event, "both", time)
-                .await?;
+    pub fn ingest_from(&self, payload: &Value, relay: bool) -> Result<(Value, Vec<Value>)> {
+        let mut state = self.state.lock().unwrap();
+        // Quota timestamps use whole seconds, but the recovery guard needs subsecond ticks.
+        let tick = chrono::Utc::now().timestamp_micros() as f64 / 1_000_000.;
+        let time = tick as i64;
+        let mut next = state.agy.clone();
+        let (count, changed, events) =
+            agy::ingest(&mut next, payload, &state.config["rules"], tick)
+                .map_err(|_| anyhow!("invalid ingest"))?;
+        let items = self.notifier.persist(&events, time)?;
+        if changed {
+            atomic_json(&self.dir.join("antigravity-state.json"), &next)?;
+            state.agy = next;
         }
-        Ok(())
+        if count > 0 || relay {
+            state.last_agy = Some(time);
+        }
+        Ok((
+            json!({"ok":true,"updated_buckets":count,"observed_at":state.last_agy}),
+            items,
+        ))
     }
     pub async fn update_codex(
         &self,
         sample: &Value,
         rules: &mut QuotaRules,
         start: Instant,
+        version: u64,
     ) -> Result<()> {
         let time = now();
         let quotas = codex::normalize_rate_limits(sample, time);
@@ -201,11 +203,18 @@ impl App {
             "empty sample"
         );
         let balance = codex::normalize_credit_balance(sample, time);
-        let events = {
+        let items = {
             let mut state = self.state.lock().unwrap();
-            let mut events = rules.evaluate(&quotas, &state.config["rules"], time as f64);
-            if let Some(credits) = codex::reset_credits(sample) {
-                events.extend(rules.evaluate_credits(&credits, &state.config["rules"], time));
+            ensure!(state.codex_version == version, "obsolete Codex sample");
+            let mut next = rules.clone();
+            let mut events = next.evaluate(&quotas, &state.config["rules"], time as f64);
+            let credits = codex::reset_credits(sample);
+            if let Some(credits) = &credits {
+                events.extend(next.evaluate_credits(credits, &state.config["rules"], time));
+            }
+            let items = self.notifier.persist(&events, time)?;
+            *rules = next;
+            if let Some(credits) = credits {
                 state.credits = credits;
             }
             state.quotas = quotas;
@@ -214,9 +223,9 @@ impl App {
             }
             state.last_codex = Some(time);
             state.latency = Some((start.elapsed().as_secs_f64() * 1000.).round() / 1000.);
-            events
+            items
         };
-        self.record(events, time).await
+        self.notifier.deliver_batch(self, &items).await
     }
     pub fn snapshot(&self) -> Value {
         self.snapshot_at(now())
@@ -264,6 +273,35 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn codex_path_round_trip_rejects_in_flight_sample_before_advancing_rules() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("mana-version-{}", getrandom::u64().unwrap()));
+        let first = json!({"codex":{"executable":"codex"}});
+        let second = json!({"codex":{"executable":"another.exe"}});
+        let app = App::new(first.clone(), dir);
+        let (_, version) = app.codex_config();
+        let sample = json!({"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}},
+            "resetCredits":[{"id":"old-credit","expires_at":now()+3600}]});
+        let mut rules = QuotaRules::default();
+        app.commit(&first, second.clone())?;
+        app.commit(&second, first)?;
+        assert!(
+            app.update_codex(&sample, &mut rules, Instant::now(), version)
+                .await
+                .is_err()
+        );
+        let snap = app.snapshot();
+        assert!(snap["daemon"]["last_codex_sample_at"].is_null());
+        assert_eq!(snap["recent_events"], json!([]));
+        assert_eq!(snap["quotas"], json!([]));
+        assert_eq!(rules.state, json!({}));
+        app.update_codex(&sample, &mut rules, Instant::now(), app.codex_config().1)
+            .await?;
+        assert_eq!(app.snapshot()["recent_events"][0]["kind"], "credit_expiry");
+        Ok(())
+    }
+
     #[tokio::test]
     async fn sampling_recovers_redacts_and_preserves_last_success() {
         let dir = std::env::temp_dir().join(format!("mana-app-{}", getrandom::u64().unwrap()));
@@ -273,14 +311,14 @@ mod tests {
         );
         let mut rules = QuotaRules::default();
         assert!(
-            app.update_codex(&Value::Null, &mut rules, Instant::now())
+            app.update_codex(&Value::Null, &mut rules, Instant::now(), 0)
                 .await
                 .is_err()
         );
         assert_eq!(app.snapshot()["daemon"]["stale"], true);
         let sample = json!({"rateLimits":{"primary":{"usedPercent":10,"windowDurationMins":300}},
                          "resetCredits":[{"id":"sensitive-credit-id","expires_at":now()+3600}]});
-        app.update_codex(&sample, &mut rules, Instant::now())
+        app.update_codex(&sample, &mut rules, Instant::now(), 0)
             .await
             .unwrap();
         app.ingest(
@@ -300,7 +338,7 @@ mod tests {
         assert_eq!(app.snapshot_at(a + 10)["quotas"][1]["stale"], false);
         assert_eq!(app.snapshot_at(a + 11)["quotas"][1]["stale"], true);
         assert!(
-            app.update_codex(&json!({}), &mut rules, Instant::now())
+            app.update_codex(&json!({}), &mut rules, Instant::now(), 0)
                 .await
                 .is_err()
         );

@@ -20,12 +20,16 @@ impl Drop for Server {
 
 impl Server {
     async fn start() -> Self {
+        Self::with_topic("private-topic").await
+    }
+
+    async fn with_topic(topic: &str) -> Self {
         let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../.local/tests")
             .join(format!("http-{}", getrandom::u64().unwrap()));
         let config = json!({
             "server":{"token":TOKEN},
-            "ntfy":{"mode":"off","topic":"private-topic","token":"ntfy-private-token"},
+            "ntfy":{"mode":"off","topic":topic,"token":"ntfy-private-token"},
             "relay":{"token":"relay-private-token"},
             "rules":{}
         });
@@ -76,6 +80,52 @@ impl Server {
 
     async fn get(&self, path: &str) -> Value {
         self.request("GET", path, Value::Null, 200).await
+    }
+}
+
+#[test]
+fn only_values_and_dynamic_quota_names_are_scanned_for_tokens() {
+    let config = json!({"server":{"token":"api"},"relay":{"token":"relay"},"ntfy":{"topic":"quota","token":"ntfy"}});
+    assert!(!contains_secret(
+        &config,
+        &json!({"api":1,"relay":{},"ntfy_mode":"off","quota":{}})
+    ));
+    for token in ["api", "relay", "ntfy"] {
+        assert!(contains_secret(
+            &config,
+            &json!([{"value":format!("prefix-{token}-suffix")}])
+        ));
+        assert!(contains_secret(
+            &config,
+            &json!({"quota":{(format!("bucket-{token}")):{}}})
+        ));
+    }
+    let config = json!({"ntfy":{"topic":"private-topic"}});
+    assert!(contains_secret(
+        &config,
+        &json!({"title":"leaked private-topic!"})
+    ));
+}
+
+#[tokio::test]
+async fn ordinary_topics_never_block_the_snapshot() {
+    for topic in ["codex", "quota", "ok"] {
+        let srv = Server::with_topic(topic).await;
+        srv.request(
+            "POST",
+            "/antigravity/ingest",
+            json!({"product":"antigravity","quota":{}}),
+            200,
+        )
+        .await;
+        srv.request("POST", "/antigravity/ingest",
+            json!({"source":"manual","ai_credits_remaining":10,"buckets":[{"bucket_id":"codex","remaining_percent":50}]}),200).await;
+        let snapshot = srv.get("/snapshot").await;
+        assert_eq!(
+            snapshot["credits"]["antigravity_ai_credits"]["status"],
+            "ok"
+        );
+        assert_eq!(snapshot["quotas"][0]["id"], "antigravity:codex");
     }
 }
 

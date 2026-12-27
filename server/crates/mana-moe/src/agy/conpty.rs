@@ -49,20 +49,34 @@ fn environment(vars: impl Iterator<Item = (OsString, OsString)>) -> Vec<u16> {
 }
 
 fn drain(mut output: impl Read, mut input: impl Write) {
+    const ATTRIBUTES: &[u8] = b"\x1b[?61;1;6;7;14;21;22;28c";
+    const REPLIES: &[(&[u8], &[u8])] = &[
+        (b"\x1b[6n", b"\x1b[1;1R"),
+        (b"\x1b[c", ATTRIBUTES),
+        (b"\x1b[0c", ATTRIBUTES),
+        (b"\x1b]11;?", b"\x1b]11;rgb:1010/1414/1c1c\x1b\\"),
+    ];
+    // Across reads retain only a prefix of a known query, never console text.
+    let mut pending = Vec::new();
     let mut buf = [0; 8192];
     while let Ok(n) = output.read(&mut buf) {
         if n == 0 {
             break;
         }
-        let has = |needle: &[u8]| buf[..n].windows(needle.len()).any(|w| w == needle);
-        if has(b"\x1b[6n") {
-            let _ = input.write_all(b"\x1b[1;1R");
-        }
-        if has(b"\x1b[c") || has(b"\x1b[0c") {
-            let _ = input.write_all(b"\x1b[?61;1;6;7;14;21;22;28c");
-        }
-        if has(b"\x1b]11;?") {
-            let _ = input.write_all(b"\x1b]11;rgb:1010/1414/1c1c\x1b\\");
+        for &byte in &buf[..n] {
+            if byte == 0x1b {
+                pending.clear();
+            } else if pending.is_empty() {
+                continue;
+            }
+            pending.push(byte);
+            if let Some((query, reply)) = REPLIES.iter().find(|(q, _)| q.starts_with(&pending)) {
+                if pending.len() < query.len() {
+                    continue;
+                }
+                let _ = input.write_all(reply);
+            }
+            pending.clear();
         }
     }
 }
@@ -261,6 +275,18 @@ mod tests {
             result,
             b"\x1b[1;1R\x1b[?61;1;6;7;14;21;22;28c\x1b]11;rgb:1010/1414/1c1c\x1b\\"
         );
+    }
+
+    #[test]
+    fn replies_in_order_at_every_query_split_and_resyncs_on_escape() {
+        let queries = b"\x1b]11;?\x07\x1b[c\x1b[6n\x1b[6n\x1b[6\x1b[0c\x1b[66n\x1b[";
+        let expected = b"\x1b]11;rgb:1010/1414/1c1c\x1b\\\x1b[?61;1;6;7;14;21;22;28c\
+                         \x1b[1;1R\x1b[1;1R\x1b[?61;1;6;7;14;21;22;28c";
+        for split in 0..=queries.len() {
+            let mut result = Vec::new();
+            drain(queries[..split].chain(&queries[split..]), &mut result);
+            assert_eq!(result, expected, "split at byte {split}");
+        }
     }
 
     #[test]

@@ -179,13 +179,7 @@ fn remote(relay: &Value, token: &str) -> Option<Url> {
     {
         return None;
     }
-    let url = Url::parse(relay["url"].as_str()?.trim()).ok()?;
-    (matches!(url.scheme(), "http" | "https")
-        && url.username().is_empty()
-        && url.password().is_none()
-        && url.query().is_none()
-        && url.fragment().is_none())
-    .then_some(url)
+    crate::relay::parse_url(relay["url"].as_str()?).ok()
 }
 
 fn pairing_uri(lan: &str, remote: Option<&Url>, token: &str, name: &str) -> String {
@@ -201,6 +195,7 @@ fn pairing_uri(lan: &str, remote: Option<&Url>, token: &str, name: &str) -> Stri
 }
 
 pub fn candidates(cfg: &Value) -> Result<Vec<Candidate>> {
+    crate::relay::validate_config(cfg)?;
     let token = cfg["server"]["token"].as_str().context("missing token")?;
     let name = env::var("COMPUTERNAME")
         .or_else(|_| env::var("HOSTNAME"))
@@ -327,5 +322,8 @@ mod tests {
         relay["enabled"] = json!(true);
         relay["url"] = json!("https://example.invalid/?token=hidden");
         assert!(remote(&relay, token).is_none());
+        relay["url"] = json!("http://example.invalid/");
+        assert!(remote(&relay, token).is_none());
+        assert!(candidates(&json!({"relay":relay,"server":{"token":token}})).is_err());
     }
 }

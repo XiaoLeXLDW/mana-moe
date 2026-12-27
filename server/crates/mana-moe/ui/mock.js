@@ -26,14 +26,25 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
     },
   };
   const secrets = {server: 'EXAMPLE', relay: 'EXAMPLE', ntfy: 'TEST', topic: 'mana-moe-alerts'};
-  let relayToken = secrets.relay;
+  const relayBase = url => url.replace(/\/+$/, '');
+  const relayTokens = new Map();
+  const relayToken = url => relayTokens.get(relayBase(url)) ?? 'EXAMPLE';
+  function checkRelay(relay) {
+    const url = relay.url ?? config.relay.url;
+    const changed = relayBase(url) !== relayBase(config.relay.url);
+    if (changed && url && (config.relay.url || secrets.relay) &&
+        (!relay.token || relay.token === mask || relay.token === (secrets.relay || secrets.server))) {
+      throw new Error('relay.token: 更换中继地址时请填写或生成不同的新中继令牌');
+    }
+    return changed;
+  }
   function generateToken() {
     const bytes = crypto.getRandomValues(new Uint8Array(32));
     return btoa(String.fromCharCode(...bytes)).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
   }
-  function rotateRelay(next, current = secrets.relay || secrets.server) {
-    if (current !== relayToken) throw new Error('云中继鉴权失败（HTTP 401）：服务器当前令牌与本机旧令牌不一致');
-    relayToken = next;
+  function rotateRelay(next, current = secrets.relay || secrets.server, url = config.relay.url) {
+    if (current !== relayToken(url)) throw new Error('云中继鉴权失败（HTTP 401）：目标中继当前令牌不匹配');
+    relayTokens.set(relayBase(url), next);
   }
   const messages = [
     'INFO   Tray started', 'INFO   Listening on port 18745', 'INFO   Tray icon registered',
@@ -66,7 +77,9 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
       case 'app_info': return {version: window.previewVersion || '1.1.0', github: 'https://github.com/XiaoLeXLDW/mana-moe'};
       case 'get_config': return structuredClone(config);
       case 'save_config':
+        if (params.relay) checkRelay(params.relay);
         for (const [section, fields] of Object.entries(structuredClone(params))) {
+          if (fields.quiet_hours) fields.quiet_hours = {...config[section].quiet_hours, ...fields.quiet_hours};
           if ('token' in fields && fields.token !== mask) {
             secrets[section] = fields.token;
             fields.token = fields.token ? mask : '';
@@ -87,15 +100,18 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
         return structuredClone(config);
       }
       case 'sync_relay_token': {
-        const token = params.relay.token === mask ? secrets.relay : params.relay.token;
-        rotateRelay(token || secrets.server, params.current_relay_token || undefined);
+        if (checkRelay(params.relay) && !/^[!-~]+$/.test(params.current_relay_token || '')) {
+          throw new Error('请输入目标中继当前生效的令牌');
+        }
+        const token = params.relay.token === mask || params.relay.token == null ? secrets.relay : params.relay.token;
+        rotateRelay(token || secrets.server, params.current_relay_token || undefined, params.relay.url);
         return window.mockRpc('save_config', {relay: params.relay});
       }
       case 'get_overview':
         return {
           quotas, rules: config.rules, paths: {codex: true, antigravity: true},
           relay: {enabled: config.relay.enabled, last_sync_at: now - 3, fcm_devices: 1,
-            error: relayToken === (secrets.relay || secrets.server) ? null : '鉴权失败'},
+            error: relayToken(config.relay.url) === (secrets.relay || secrets.server) ? null : '鉴权失败'},
           daemon: {status: 'running', last_codex_sample_at: now - 12, last_antigravity_sample_at: now - 30, ntfy_mode: config.ntfy.mode},
           credits: {codex_reset_credits: {available_count: 2}, antigravity_ai_credits: {remaining_amount: 420}},
         };

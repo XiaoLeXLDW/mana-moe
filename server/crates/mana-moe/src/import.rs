@@ -75,6 +75,7 @@ fn migrate(current: &Value, source: &Value) -> Result<Value> {
         );
     }
 
+    crate::relay::validate_config(&next)?;
     // Use exactly the HTTP validator for the public subset. The daemon also
     // stores local-only recovery thresholds and credentials in these sections.
     let mut patch = json!({"ntfy": {}, "rules": {}});
@@ -197,6 +198,33 @@ mod tests {
         assert!(!report.contains("private"));
         assert_eq!(next, migrate(&next, &source)?);
         Ok(())
+    }
+
+    #[test]
+    fn relay_url_must_be_secure_even_when_imported_disabled() {
+        let mut source = json!({"server":{"token":"test"},"relay":{"enabled":false}});
+        for url in [
+            "http://example.org",
+            "http://localhost.example",
+            "http://127.0.0.2",
+            "http://[::2]",
+            "http://127.1",
+            "http://2130706433",
+            "https://example.org/?token=x",
+        ] {
+            source["relay"]["url"] = json!(url);
+            assert!(migrate(&default_config(), &source).is_err(), "{url}");
+        }
+        source["relay"]["enabled"] = true.into();
+        for url in [
+            "https://example.org/path",
+            "http://localhost:80",
+            "http://127.0.0.1:1234",
+            "http://[::1]:80",
+        ] {
+            source["relay"]["url"] = json!(url);
+            assert!(migrate(&default_config(), &source).is_ok(), "{url}");
+        }
     }
 
     #[test]

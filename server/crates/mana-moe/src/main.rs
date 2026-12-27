@@ -125,6 +125,7 @@ fn load(dir: &Path, create: bool) -> Result<Value> {
             .is_some_and(|s| !s.is_empty() && !s.contains(['\r', '\n'])),
         "invalid server.token"
     );
+    crate::relay::validate_config(&config)?;
     Ok(config)
 }
 
@@ -166,11 +167,8 @@ async fn statusline(dir: Option<PathBuf>) -> Result<()> {
     use mana_core::agy::{sanitize_payload, summarize};
     let input: Value = serde_json::from_reader(io::stdin().lock().take(1024 * 1024 + 1))?;
     let payload = sanitize_payload(&input);
-    let cfg = data_dir(dir).and_then(|dir| load(&dir, false));
-    if cfg
-        .as_ref()
-        .is_ok_and(|config| http::contains_secret(config, &payload))
-    {
+    let cfg = load(&data_dir(dir)?, false)?;
+    if http::contains_secret(&cfg, &payload) {
         return Ok(());
     }
     writeln!(io::stdout(), "{}", summarize(&payload))?;
@@ -179,7 +177,7 @@ async fn statusline(dir: Option<PathBuf>) -> Result<()> {
         || !payload["ai_credits_remaining"].is_null()
     {
         local_post(
-            &cfg?,
+            &cfg,
             "antigravity/ingest",
             &payload,
             Duration::from_millis(800),
@@ -228,8 +226,8 @@ async fn execute(cli: Cli) -> Result<()> {
                 let mut setup = agy::Setup::inspect(&path, &patch)?;
                 if let Some(saved) = setup.apply(&path, &patch, replace)? {
                     eprintln!("Backup: {}", saved.display());
-                    if let Some(old) = setup.previous {
-                        eprintln!("Replaced statusLine: {old}");
+                    if setup.previous.is_some() {
+                        eprintln!("Replaced statusLine");
                     }
                 }
             }
@@ -277,7 +275,7 @@ async fn execute(cli: Cli) -> Result<()> {
                 {
                     let app = App::new(config.clone(), dir);
                     let event = json!({"kind":"test","title":"Mana Moe test","message":"Test notification"});
-                    let item = app.notifier.record(&config, &event, "both", now()).await?;
+                    let item = app.notifier.record(&app, &event, "both", now()).await?;
                     json!({"ok":true,"event_id":item["event_id"],"ntfy_sent":item["delivered_ntfy"]})
                 }
                 Err(_) => anyhow::bail!("test push unavailable"),

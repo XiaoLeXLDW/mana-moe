@@ -88,23 +88,29 @@ impl Api {
 }
 
 pub(crate) fn contains_secret(config: &Value, obj: &Value) -> bool {
-    fn visit(value: &Value, matches: &impl Fn(&str) -> bool) -> bool {
+    fn visit(value: &Value, field: &str, matches: &impl Fn(&str, &str) -> bool) -> bool {
         match value {
-            Value::String(s) => matches(s),
-            Value::Array(a) => a.iter().any(|v| visit(v, matches)),
-            Value::Object(m) => m.iter().any(|(k, v)| matches(k) || visit(v, matches)),
+            Value::String(s) => matches(field, s),
+            Value::Array(a) => a.iter().any(|v| visit(v, field, matches)),
+            // Only Antigravity quota bucket names are data, not schema keys.
+            Value::Object(m) => m.iter().any(|(k, v)| {
+                (field == "quota" && matches("bucket_id", k)) || visit(v, k, matches)
+            }),
             _ => false,
         }
     }
-    let secrets = [
+    let tokens = [
         &config["server"]["token"],
         &config["ntfy"]["token"],
-        &config["ntfy"]["topic"],
         &config["relay"]["token"],
     ]
-    .map(|v| v.as_str().filter(|s| !s.is_empty()));
-    visit(obj, &|s| {
-        secrets.iter().flatten().any(|secret| s.contains(*secret))
+    .map(|v| v.as_str().map(str::trim).filter(|s| !s.is_empty()));
+    // Topics can be ordinary words such as "codex", "quota" or "ok".
+    let topic = config["ntfy"]["topic"].as_str().filter(|s| s.len() >= 12);
+    visit(obj, "", &|field, s| {
+        tokens.iter().flatten().any(|token| s.contains(*token))
+            || (!matches!(field, "provider" | "kind" | "status" | "source" | "mode")
+                && topic.is_some_and(|t| s.contains(t)))
     })
 }
 
@@ -196,7 +202,15 @@ async fn dispatch(app: &App, config: &Value, req: Request) -> Result<Value, Stat
         .map_err(|_| StatusCode::BAD_REQUEST)?
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     let obj: Value = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
-    if !obj.is_object() || contains_secret(config, &obj) {
+    // Reject a credential supplied verbatim as an extra input field too.
+    let secret_key = ["server", "ntfy", "relay"]
+        .iter()
+        .filter_map(|section| config[*section]["token"].as_str())
+        .any(|s| !s.is_empty() && obj.get(s).is_some())
+        || config["ntfy"]["topic"]
+            .as_str()
+            .is_some_and(|t| t.len() >= 12 && obj.get(t).is_some());
+    if !obj.is_object() || secret_key || contains_secret(config, &obj) {
         return Err(StatusCode::BAD_REQUEST);
     }
     match path {
@@ -224,7 +238,7 @@ async fn dispatch(app: &App, config: &Value, req: Request) -> Result<Value, Stat
                 json!({"kind":"test","title":"Mana Moe test","message":"Test notification"});
             let item = app
                 .notifier
-                .record(config, &event, channel, now())
+                .record(app, &event, channel, now())
                 .await
                 .map_err(operation_error)?;
             Ok(json!({"ok":true,"event_id":item["event_id"],"ntfy_sent":item["delivered_ntfy"]}))

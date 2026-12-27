@@ -39,64 +39,98 @@ impl Notifier {
         self.log.lock().unwrap().mark_fcm_ready(ready, now)
     }
 
+    /// Persist the full batch before waiting for another writer or the network.
+    /// Return the newly appended items only. Explicit event ids are idempotent.
+    pub fn persist(&self, events: &[Value], time: i64) -> Result<Vec<Value>> {
+        let mut log = self.log.lock().unwrap();
+        let mut items = Vec::with_capacity(events.len());
+        let mut error = None;
+        for event in events {
+            if event["event_id"]
+                .as_str()
+                .and_then(|id| log.find(id))
+                .is_some()
+            {
+                continue;
+            }
+            match log.append(event, time) {
+                Ok(item) => items.push(item),
+                Err(e) => error = Some(e),
+            }
+        }
+        if let Some(e) = error {
+            return Err(e.into());
+        }
+        Ok(items)
+    }
+
     pub async fn record(
         &self,
-        config: &Value,
+        app: &crate::App,
         event: &Value,
         channel: &str,
-        now: i64,
+        time: i64,
     ) -> Result<Value> {
-        let _writer = self.writer.lock().await;
-        let mut item = {
-            let mut log = self.log.lock().unwrap();
-            if let Some(existing) = event["event_id"].as_str().and_then(|id| log.find(id)) {
-                return Ok(existing.clone());
-            }
-            log.append(event, now)?
+        let mut batch = self.persist(std::slice::from_ref(event), time)?;
+        let Some(mut item) = batch.pop() else {
+            return self
+                .log
+                .lock()
+                .unwrap()
+                .find(event["event_id"].as_str().unwrap())
+                .cloned()
+                .ok_or_else(|| anyhow::anyhow!("event expired"));
         };
         if matches!(channel, "both" | "ntfy") {
-            let sent = self.deliver(config, &item, now, false).await?;
+            let sent = self
+                .deliver(app, item["event_id"].as_str().unwrap(), false)
+                .await?;
             item["delivered_ntfy"] = sent.into();
         }
         Ok(item)
     }
 
-    pub async fn deliver_ntfy_fallback(
-        &self,
-        config: &Value,
-        event_id: &str,
-        now: i64,
-    ) -> Result<bool> {
-        let _writer = self.writer.lock().await;
-        let item = self.log.lock().unwrap().find(event_id).cloned();
-        match item {
-            Some(item) => self.deliver(config, &item, now, true).await,
-            None => Ok(false),
+    pub async fn deliver_batch(&self, app: &crate::App, items: &[Value]) -> Result<()> {
+        let mut result = Ok(());
+        for item in items {
+            if let Err(e) = self
+                .deliver(app, item["event_id"].as_str().unwrap(), false)
+                .await
+            {
+                result = Err(e);
+            }
         }
+        result
     }
 
-    async fn deliver(
-        &self,
-        config: &Value,
-        item: &Value,
-        now: i64,
-        fcm_failed: bool,
-    ) -> Result<bool> {
-        if !self
-            .log
+    pub async fn deliver_ntfy_fallback(&self, app: &crate::App, event_id: &str) -> Result<bool> {
+        self.deliver(app, event_id, true).await
+    }
+
+    async fn deliver(&self, app: &crate::App, event_id: &str, fcm_failed: bool) -> Result<bool> {
+        let _writer = self.writer.lock().await;
+        // A queued send may have waited through a config change or FCM fallback.
+        let config = app.config();
+        let now = crate::now();
+        let item = {
+            let log = self.log.lock().unwrap();
+            let Some(item) = log.find(event_id) else {
+                return Ok(false);
+            };
+            if !log.should_send(&config, item, now, fcm_failed) {
+                return Ok(false);
+            }
+            item.clone()
+        };
+        // reqwest errors may contain the topic URL. Never expose them.
+        let sent = send_ntfy(&config["ntfy"], &item).await.is_ok();
+        self.log
             .lock()
             .unwrap()
-            .should_send(config, item, now, fcm_failed)
-        {
-            return Ok(false);
-        }
-        // reqwest errors may contain the topic URL. Never expose them.
-        let sent = send_ntfy(&config["ntfy"], item).await.is_ok();
-        self.log.lock().unwrap().delivery_result(
-            item["event_id"].as_str().unwrap_or(""),
-            now,
-            sent,
-        )?;
+            .delivery_result(event_id, now, sent)?;
+        // A deliberate skip is complete. A failed fallback should be retried
+        // while the relay still has the original failed event.
+        ensure!(sent || !fcm_failed, "ntfy fallback failed");
         Ok(sent)
     }
 }
@@ -176,32 +210,68 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn queued_batch_is_durable_before_first_send_and_observes_disabled_mode() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("mana-batch-{}", getrandom::u64().unwrap()));
+        let config =
+            json!({"ntfy":{"mode":"always","server_url":"http://example.invalid","topic":"demo"}});
+        let app = crate::App::new(config, dir.clone());
+        let sample = |remaining| {
+            json!({"source":"manual","buckets":[
+                {"bucket_id":"first","remaining_percent":remaining},
+                {"bucket_id":"second","remaining_percent":remaining}
+            ]})
+        };
+        app.ingest(&sample(90)).await?;
+        let guard = app.notifier.writer.lock().await;
+        let drop_sample = sample(60);
+        let ingest = app.ingest(&drop_sample);
+        tokio::pin!(ingest);
+        tokio::select! {
+            biased;
+            _ = &mut ingest => panic!("batch did not wait for the writer"),
+            _ = std::future::ready(()) => (),
+        }
+        let stored = EventLog::new(dir.join("events.json")).events(0, 10);
+        assert_eq!(stored.len(), 2);
+        let id = stored[0]["event_id"].as_str().unwrap();
+        let fallback = app.notifier.deliver_ntfy_fallback(&app, id);
+        tokio::pin!(fallback);
+        tokio::select! {
+            biased;
+            _ = &mut fallback => panic!("fallback did not wait for the writer"),
+            _ = std::future::ready(()) => (),
+        }
+        app.patch(&json!({"ntfy":{"mode":"off"}}))?;
+        drop(guard);
+        let (recorded, sent) = tokio::join!(ingest, fallback);
+        recorded?;
+        assert!(!sent?);
+        assert!(app.notifier.last_error().is_none());
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn delivery_error_is_generic_and_supplied_ids_are_idempotent() {
         let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../../../.local/tests")
             .join(format!("notify-{}", getrandom::u64().unwrap()))
             .join("events.json");
-        let notifier = Notifier::new(path);
         let config =
             json!({"ntfy":{"mode":"always","server_url":"http://example.invalid","topic":"demo"}});
+        let app = crate::App::new(config, path.parent().unwrap().to_owned());
+        let notifier = &app.notifier;
         let event = json!({"event_id":"evt_demo"});
-        let item = notifier
-            .record(&config, &event, "both", 1000)
-            .await
-            .unwrap();
+        let item = notifier.record(&app, &event, "both", 1000).await.unwrap();
         assert_eq!(item["delivered_ntfy"], false);
         assert_eq!(notifier.last_error(), Some("ntfy delivery failed"));
         assert_eq!(
-            notifier
-                .record(&config, &event, "both", 1001)
-                .await
-                .unwrap(),
+            notifier.record(&app, &event, "both", 1001).await.unwrap(),
             item
         );
         assert_eq!(notifier.events(0, 200).len(), 1);
         assert!(
             !notifier
-                .deliver_ntfy_fallback(&config, "missing", 1002)
+                .deliver_ntfy_fallback(&app, "missing")
                 .await
                 .unwrap()
         );

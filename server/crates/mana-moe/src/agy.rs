@@ -101,51 +101,77 @@ fn parse_settings(raw: Option<&str>) -> Result<Value> {
     Ok(settings)
 }
 
-fn legacy_bridge(command: &str) -> bool {
-    let command = command.trim();
-    let exe = if let Some(quoted) = command.strip_prefix('"') {
-        let Some((exe, args)) = quoted.split_once('"') else {
-            return false;
-        };
-        if !args.is_empty() && !args.starts_with(char::is_whitespace) {
-            return false;
-        }
-        exe
-    } else if Path::new(command).is_absolute() {
-        // The legacy installer stored the entire Windows path without quotes.
-        for (end, _) in command.match_indices(char::is_whitespace) {
-            let prefix = &command[..end];
-            if bridge_name(prefix) {
-                return true;
-            }
-            if Path::new(prefix).extension().is_some() || prefix.contains(['&', '|', '<', '>', '"'])
-            {
-                return false;
-            }
-        }
-        command
+// Read one path in the syntax emitted by quote(), leaving all arguments for
+// exact matching. A shell command containing our filename is not our hook.
+fn path_arg(text: &str) -> Option<(&str, &str)> {
+    let (path, rest) = if let Some(quoted) = text.strip_prefix('"') {
+        quoted.split_once('"')?
     } else {
-        command.split_whitespace().next().unwrap_or_default()
+        let (path, rest) = text.split_at(text.find(' ').unwrap_or(text.len()));
+        if path.contains(['&', '|', '<', '>', '^', '(', ')', ';'])
+            || path.contains(char::is_whitespace)
+        {
+            return None;
+        }
+        (path, rest)
     };
-    bridge_name(exe)
+    (!path.is_empty()
+        && !path.starts_with('-')
+        && !path.contains(['"', '%', '\r', '\n', '\0', '!', '$', '`']))
+    .then_some((path, rest))
 }
 
-fn bridge_name(exe: &str) -> bool {
-    let name = exe.rsplit(['/', '\\']).next().unwrap_or_default();
-    name.eq_ignore_ascii_case("mana_statusline.cmd")
-        || name.eq_ignore_ascii_case("mana_statusline.py")
+fn named(path: &str, name: &str) -> bool {
+    path.rsplit(['/', '\\'])
+        .next()
+        .is_some_and(|s| s.eq_ignore_ascii_case(name))
+}
+
+fn generated_command(command: &str) -> bool {
+    let command = command
+        .strip_prefix('@')
+        .filter(|s| s.starts_with('"'))
+        .unwrap_or(command);
+    let Some((exe, args)) = path_arg(command) else {
+        return false;
+    };
+    if named(exe, "mana-moe.exe") {
+        return args == " statusline"
+            || args
+                .strip_prefix(" statusline --data-dir ")
+                .and_then(path_arg)
+                .is_some_and(|(_, rest)| rest.is_empty());
+    }
+    if named(exe, "python.exe") {
+        // The old CREATE_NO_WINDOW launcher used a fixed inline script.
+        return args.strip_prefix(r#" -IS -c "import subprocess as s,sys;p=s.run([r'"#)
+            .and_then(|s| s.strip_suffix(r#"','statusline'],input=sys.stdin.buffer.read(),stdout=s.PIPE,creationflags=s.CREATE_NO_WINDOW);sys.stdout.buffer.write(p.stdout);sys.exit(p.returncode)""#))
+            .is_some_and(|path| !path.contains(['\'', '"', '\r', '\n']) && named(path, "mana-moe.exe"));
+    }
+    let bridge =
+        |path: &str| named(path, "mana_statusline.cmd") || named(path, "mana_statusline.py");
+    if args.is_empty() {
+        return bridge(exe);
+    }
+    // The legacy installer also wrote unquoted absolute paths containing spaces.
+    Path::new(command).is_absolute()
+        && bridge(command)
+        && !command.contains(['"', '&', '|', '<', '>', '^', ';', '\r', '\n'])
+        && !args.contains(':')
+        && command
+            .match_indices(' ')
+            .all(|(end, _)| Path::new(&command[..end]).extension().is_none())
 }
 
 fn stale(existing: &Value, desired: &Value) -> bool {
-    if existing == desired {
+    if existing == desired
+        || existing["type"] != "command"
+        || existing["stack_with_default"] != true
+        || existing.as_object().is_none_or(|fields| fields.len() != 3)
+    {
         return false;
     }
-    let Some(old) = existing["command"].as_str().or_else(|| existing.as_str()) else {
-        return false;
-    };
-    // Include Python CREATE_NO_WINDOW wrappers, regardless of their argv quoting.
-    let command = old.to_ascii_lowercase();
-    legacy_bridge(old) || (command.contains("mana-moe.exe") && command.contains("statusline"))
+    existing["command"].as_str().is_some_and(generated_command)
 }
 
 #[cfg(windows)]
@@ -298,6 +324,33 @@ mod tests {
             assert!(!stale(&patch["statusLine"], &patch["statusLine"]));
         }
         Ok(())
+    }
+
+    #[test]
+    fn custom_statusline_commands_and_options_are_foreign() {
+        let desired =
+            json!({"type":"command","command":"mana-moe.exe statusline","stack_with_default":true});
+        let mut hook = desired.clone();
+        for command in [
+            r"other-mana-moe.exe statusline",
+            r"mana-moe.exe statusline-other",
+            r"mana-moe.exe statusline --custom",
+            r"mana-moe.exe statusline --data-dir C:\test && third-party.exe",
+            r#"mana-moe.exe statusline --data-dir "C:\test" --custom"#,
+            r#"cmd.exe /c "C:\other\mana-moe.exe statusline""#,
+            r#"C:\other.exe C:\legacy\mana_statusline.cmd"#,
+            r#"C:\legacy\mana_statusline.cmd | other.exe"#,
+        ] {
+            hook["command"] = command.into();
+            assert!(!stale(&hook, &desired), "{command}");
+        }
+        hook["command"] = json!(r"C:\old\mana-moe.exe statusline");
+        assert!(stale(&hook, &desired));
+        hook["stack_with_default"] = false.into();
+        assert!(!stale(&hook, &desired));
+        hook["stack_with_default"] = true.into();
+        hook["custom"] = true.into();
+        assert!(!stale(&hook, &desired));
     }
 
     #[test]

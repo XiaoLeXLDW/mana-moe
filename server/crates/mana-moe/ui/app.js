@@ -93,6 +93,7 @@ applyTheme();
 
 let page, info, snapshot, config, draft, addresses, hook, autostart;
 let busy = false, disconnected = false, autoScroll = true, lines = [];
+let refreshSequence = 0;
 let hostVisible = true;
 let rings = query.get('view') === 'ring';
 try { if (!query.has('view') && (!preview || location.protocol === 'file:')) rings = localStorage.getItem('view') === 'ring'; } catch {}
@@ -107,17 +108,28 @@ function toast(text, long = false) {
 function fail(error) {
   toast(error.message || error, true);
 }
-function ask(title, detail, accept) {
+function ask(title, detail, accept, requireRelayToken = false) {
   const dialog = $('dialog');
-  if (dialog.open) return false;
+  if (dialog.open || dialog.onclose) return false;
+  const token = $('#current-relay-token');
+  token.hidden = !requireRelayToken;
+  token.value = '';
   $('#question').textContent = title;
   $('#detail').textContent = detail;
   $('#accept').textContent = accept;
-  $('#accept').onclick = () => dialog.close('ok');
+  $('#accept').onclick = () => {
+    if (!requireRelayToken || token.reportValidity()) dialog.close('ok');
+  };
   $('#cancel').onclick = () => dialog.close('cancel');
   dialog.returnValue = '';
   dialog.showModal();
-  return new Promise(resolve => dialog.onclose = () => resolve(dialog.returnValue === 'ok'));
+  if (requireRelayToken) token.focus();
+  return new Promise(resolve => dialog.onclose = () => {
+    resolve(dialog.returnValue === 'ok' && (requireRelayToken ? token.value : true));
+    dialog.onclose = null;
+    token.value = '';
+    token.hidden = true;
+  });
 }
 async function copy(text) {
   await rpc('copy_to_clipboard', {text});
@@ -246,8 +258,11 @@ function patch() {
   const changes = {};
   for (const section of page === 'rules' ? ['rules','radar'] : ['server','relay','ntfy','codex','antigravity']) {
     for (const [field, value] of Object.entries(draft[section])) {
-      if (JSON.stringify(value) !== JSON.stringify(config[section][field])) {
-        (changes[section] ??= {})[field] = value;
+      const before = config[section][field];
+      if (JSON.stringify(value) !== JSON.stringify(before)) {
+        (changes[section] ??= {})[field] = field === 'quiet_hours'
+          ? Object.fromEntries(Object.entries(value).filter(([key, v]) => v !== before[key]))
+          : value;
       }
     }
   }
@@ -315,8 +330,13 @@ function server() {
     </div>`, action('test','发送测试','send')) +
     panel('tools','程序路径', `<div class="grid"><div>${pathField('codex')}</div><div>${pathField('antigravity')}</div></div>`);
 }
+function excludedWindows(ids = draft.rules.excluded_windows) {
+  // The rule engine accepts both the full quota ID and its legacy form without "codex:".
+  const known = new Set([...ids, ...snapshot.quotas.map(q => q.id)]);
+  return [...new Set(ids.map(id => known.has('codex:' + id) ? 'codex:' + id : id))];
+}
 function exclusions() {
-  const excluded = draft.rules.excluded_windows;
+  const excluded = excludedWindows();
   const label = id => snapshot.quotas.find(q => q.id === id)?.label || id;
   const choices = snapshot.quotas.filter(q => !excluded.includes(q.id));
   return `<div class="row wrap" id="exclusions">
@@ -361,6 +381,9 @@ function invalid(key, message) {
   field.scrollIntoView({block: 'nearest'});
   return false;
 }
+function relayChanged() {
+  return draft.relay.url.replace(/\/+$/, '') !== config.relay.url.replace(/\/+$/, '');
+}
 function validate(section) {
   all('.error').forEach(element => element.textContent = '');
   for (const field of all('input[type=number]')) {
@@ -382,10 +405,15 @@ function validate(section) {
     if (key === 'relay.url' && !section && !url && !draft.relay.enabled) continue;
     try {
       const parsed = new URL(url);
-      const local = ['localhost','127.0.0.1','[::1]'].includes(parsed.hostname);
-      if (!/^https?:\/\//i.test(url) || /[\s\x00-\x1f\x7f\\@?#]/.test(url) || parsed.port === '0' ||
+      // URL normalizes other spellings such as 127.1 to loopback. Match the native allowlist literally.
+      const local = /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d*)?(?:\/|$)/i.test(url);
+      if (!/^https?:\/\/[^/]/i.test(url) || /[\s\x00-\x1f\x7f\\@?#]/.test(url) || parsed.port === '0' ||
         (parsed.protocol !== 'https:' && !(key === 'relay.url' && local && parsed.protocol === 'http:'))) throw new Error();
     } catch { return invalid(key, key === 'relay.url' ? '请输入 HTTPS 服务地址，本机可用 HTTP' : '请输入 HTTPS 服务地址'); }
+  }
+  if (section !== 'ntfy' && draft.relay.url && relayChanged() && (config.relay.url || config.relay.token) &&
+      (!draft.relay.token || draft.relay.token === '••••••••')) {
+    return invalid('relay.token','更换中继地址时，请填写或生成与旧令牌不同的新中继令牌');
   }
   if (section === 'relay') {
     const {token} = draft.relay;
@@ -417,25 +445,30 @@ async function applyChanges(work) {
     busy = false;
     content.inert = false;
     dirtyState();
+    openQueuedPage();
   }
 }
 async function save(testOnly) {
   if (!validate(testOnly ? 'ntfy' : null)) return;
+  const changes = patch();
   if (page === 'server') {
-    const changes = patch();
-    const relay = !testOnly && changes.relay && draft.relay.enabled &&
-      (changes.relay.url || changes.relay.enabled || changes.relay.token === '');
-    const ntfy = changes.ntfy?.server_url && (testOnly || draft.ntfy.mode !== 'off');
-    const destinations = [relay && draft.relay.url, ntfy && draft.ntfy.server_url].filter(Boolean);
+    const relay = !testOnly && changes.relay && (changes.relay.url ||
+      (draft.relay.enabled && (changes.relay.enabled || changes.relay.token === '')));
+    const ntfy = testOnly || changes.ntfy?.server_url || (config.ntfy.mode === 'off' && draft.ntfy.mode !== 'off');
+    const destinations = [
+      relay && (draft.relay.token ? '中继令牌' : '本机访问令牌') + '将发送到 ' + draft.relay.url,
+      ntfy && 'ntfy 主题和已配置的令牌将发送到 ' + draft.ntfy.server_url,
+    ].filter(Boolean);
     if (destinations.length && !await ask('确认发送凭据？',
-      '令牌或推送主题将发送到 ' + destinations.join('、') + '，请确认地址可信。', '继续')) return;
+      destinations.join('\n') + '\n请确认地址可信。关闭的服务会在启用或测试时发送。', '继续')) return;
   }
   return applyChanges(async () => {
     if (testOnly) {
-      await rpc('test_ntfy', {ntfy: draft.ntfy});
+      const {server_url, topic, token} = draft.ntfy;
+      await rpc('test_ntfy', {ntfy: {server_url, topic, token}});
       toast('已发送测试通知');
     } else {
-      config = await rpc('save_config', patch());
+      config = await rpc('save_config', changes);
       settings();
       status();
       toast('设置已保存并应用');
@@ -467,12 +500,18 @@ async function regenerate() {
 }
 async function syncRelay() {
   if (!validate('relay')) return;
-  if (!await ask('同步令牌到云中继？',
-    '将把当前中继令牌（留空则为本机访问令牌）同步并覆盖到 ' + draft.relay.url + '，同时保存云中继设置。', '同步并保存')) return;
+  const changed = relayChanged();
+  const next = draft.relay.token ? '设置的中继令牌' : '本机访问令牌';
+  const confirmed = await ask('同步令牌到云中继？',
+    '将用' + next + '覆盖 ' + draft.relay.url + ' 的令牌，同时保存云中继设置。' +
+    (changed ? '\n请输入目标中继当前生效的令牌，仅用于本次验证。' : ''), '同步并保存', changed);
+  if (!confirmed) return;
   return applyChanges(async () => {
     const unsaved = patch();
     delete unsaved.relay;
-    config = await rpc('sync_relay_token', {relay: draft.relay});
+    const params = {relay: draft.relay};
+    if (changed) params.current_relay_token = confirmed;
+    config = await rpc('sync_relay_token', params);
     settings(unsaved);
     status();
     toast('令牌已同步到云中继');
@@ -495,9 +534,14 @@ function renderLogs(next) {
   if (autoScroll) list.scrollTop = list.scrollHeight;
 }
 async function loadLogs() {
-  const previous = lines;
-  const next = await rpc('tail_logs');
-  if (previous === lines) renderLogs(next);
+  const previous = lines, list = $('#loglist'), request = refreshSequence;
+  const current = () => previous === lines && list === $('#loglist') && request === refreshSequence;
+  try {
+    const next = await rpc('tail_logs');
+    if (current()) renderLogs(next);
+  } catch (error) {
+    if (current()) toast('读取日志失败，' + error.message, true);
+  }
 }
 async function clearLogs() {
   if (!lines.length) return toast('暂无可清空的日志');
@@ -522,7 +566,13 @@ function status() {
   $('#status').innerHTML = chip(online ? '运行中 · 端口 ' + config.server.port : '服务离线', online ? 'green' : 'red');
   $('#version').textContent = 'v' + info.version + (online ? '  ·  运行正常' : '  ·  服务离线');
 }
-let navigating = false;
+let navigating = false, queuedPage;
+function openQueuedPage() {
+  if (!queuedPage || busy || navigating || $('dialog').onclose) return;
+  const target = queuedPage;
+  queuedPage = null;
+  return navigate(target).catch(fail);
+}
 async function navigate(target) {
   if (!Object.hasOwn(pages, target) || busy || navigating) return;
   navigating = true;
@@ -564,9 +614,14 @@ async function navigate(target) {
     }
   } finally {
     navigating = false;
+    openQueuedPage();
   }
 }
-window.showPage = target => navigate(target).catch(fail);
+window.showPage = target => {
+  if (!Object.hasOwn(pages, target)) return;
+  queuedPage = target;
+  return openQueuedPage();
+};
 window.setWindowVisible = visible => {
   const wasHidden = !hostVisible;
   hostVisible = !!visible;
@@ -574,8 +629,21 @@ window.setWindowVisible = visible => {
 };
 
 async function refresh() {
+  const request = ++refreshSequence;
+  let next;
+  try {
+    next = await rpc('get_overview');
+  } catch {
+    if (request !== refreshSequence) return;
+    disconnected = true;
+    status();
+    renderOverview();
+    toast('服务离线，正在重试', true);
+    return;
+  }
+  if (request !== refreshSequence) return;
   const previous = snapshot;
-  snapshot = await rpc('get_overview');
+  snapshot = next;
   const recovered = disconnected;
   disconnected = false;
   status();
@@ -583,22 +651,20 @@ async function refresh() {
     JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) || previous.relay.error !== snapshot.relay.error)) renderOverview();
   if (page === 'about' && !$('#content input')?.disabled) {
     const current = await rpc('autostart').catch(() => null);
+    if (request !== refreshSequence) return;
     if (page === 'about' && current !== autostart && !$('#content input')?.disabled) {
       autostart = current;
       content.innerHTML = about();
     }
   }
-  if (page === 'logs') await loadLogs();
   tick();
+  if (page === 'logs') await loadLogs();
 }
 async function poll() {
   try {
     if (hostVisible && !document.hidden && !busy && !navigating) await refresh();
   } catch (error) {
-    disconnected = true;
-    status();
-    renderOverview();
-    toast('服务离线，正在重试', true);
+    fail(error);
   } finally {
     setTimeout(poll, 3500);
   }
@@ -650,7 +716,7 @@ async function click(button) {
     return;
   }
   if (remove != null) {
-    update('rules.excluded_windows', draft.rules.excluded_windows.filter((_,i) => i !== +remove));
+    update('rules.excluded_windows', excludedWindows().filter((_,i) => i !== +remove));
     $('#exclusions').outerHTML = exclusions();
     return;
   }
@@ -703,6 +769,7 @@ document.addEventListener('click', async event => {
   finally {
     button.disabled = false;
     dirtyState();
+    openQueuedPage();
   }
 });
 content.addEventListener('input', async event => {
@@ -710,7 +777,7 @@ content.addEventListener('input', async event => {
   const key = input.dataset.key;
   if (input.id === 'address') return content.innerHTML = pairing(+input.value);
   if (input.id === 'exclude' && input.value) {
-    update('rules.excluded_windows', [...draft.rules.excluded_windows, input.value]);
+    update('rules.excluded_windows', excludedWindows([...draft.rules.excluded_windows, input.value]));
     $('#exclusions').outerHTML = exclusions();
     return;
   }

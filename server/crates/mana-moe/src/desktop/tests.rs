@@ -123,6 +123,189 @@ async fn rotate_shared_then_independent_relay_token() -> Result<()> {
 }
 
 #[tokio::test]
+async fn switching_relay_requires_explicit_destination_credentials() -> Result<()> {
+    let (app, old_path, old_task) = cloud_fixture().await?;
+    let (destination, new_path, new_task) = cloud_fixture().await?;
+    let before = app.config();
+    let target = destination.config();
+    let new = generate_random_token()?;
+    let mut patch = json!({"relay":{"url":target["relay"]["url"], "token":new}});
+    for current in [json!(null), json!(""), json!(MASK), json!("  ")] {
+        patch["current_relay_token"] = current;
+        let error = dispatch(&app, "sync_relay_token", &patch)
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains("目标中继当前令牌"));
+    }
+    patch["current_relay_token"] = target["server"]["token"].clone();
+    for token in [json!(MASK), json!(""), before["server"]["token"].clone()] {
+        let mut unsafe_patch = patch.clone();
+        unsafe_patch["relay"]["token"] = token;
+        assert!(
+            dispatch(&app, "sync_relay_token", &unsafe_patch)
+                .await
+                .is_err()
+        );
+        assert!(
+            dispatch(&app, "save_config", &json!({"relay":unsafe_patch["relay"]}))
+                .await
+                .is_err()
+        );
+    }
+    assert_eq!(app.config(), before);
+    assert_eq!(read_json(&new_path)?["token"], target["server"]["token"]);
+    dispatch(&app, "sync_relay_token", &patch).await?;
+    assert_eq!(read_json(&new_path)?["token"], new);
+    assert_eq!(read_json(&old_path)?["token"], before["server"]["token"]);
+    assert_eq!(app.config()["relay"]["token"], new);
+    assert!(!app.dir.join(PENDING).exists());
+    old_task.abort();
+    new_task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelled_switch_probes_only_the_destination_and_recovers_an_independent_token()
+-> Result<()> {
+    use axum::{
+        Json, Router,
+        http::HeaderMap,
+        routing::{get, post},
+    };
+    let (app, original_path, original_task) = cloud_fixture().await?;
+    let before = app.config();
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    let token = generate_random_token()?;
+    let expected = token.clone();
+    let probe = token.clone();
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let router = Router::new()
+        .route(
+            "/api/v1/relay/token",
+            post(move |h: HeaderMap, Json(body): Json<Value>| async move {
+                assert_eq!(h["authorization"], "Bearer destination-current");
+                assert_eq!(body["token"], expected);
+                tx.send(()).unwrap();
+                std::future::pending::<()>().await
+            }),
+        )
+        .route(
+            "/api/v1/settings",
+            get(move |h: HeaderMap| async move {
+                assert_eq!(h["authorization"], format!("Bearer {probe}"));
+                Json(json!({"ntfy":{},"rules":{}}))
+            }),
+        );
+    let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let params = json!({"current_relay_token":"destination-current","relay":{"url":url,"token":token,"interval_seconds":37}});
+    let rpc = tokio::spawn({
+        let app = app.clone();
+        async move { dispatch(&app, "sync_relay_token", &params).await }
+    });
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(5), rx.recv()).await?,
+        Some(())
+    );
+    rpc.abort();
+    assert!(rpc.await.unwrap_err().is_cancelled());
+    let state = read_json(&app.dir.join(PENDING))?;
+    assert!(!state.to_string().contains("destination-current"));
+    assert!(!state.to_string().contains(relay::effective_token(&before)));
+    assert_eq!(app.config(), before);
+    assert!(recover_rotation(&app).await?);
+    assert_eq!(app.config()["server"], before["server"]);
+    assert_eq!(app.config()["relay"]["token"], token);
+    assert_eq!(app.config()["relay"]["url"], url);
+    assert_eq!(app.config()["relay"]["interval_seconds"], 37);
+    assert_eq!(
+        read_json(&original_path)?["token"],
+        before["server"]["token"]
+    );
+    assert!(!app.dir.join(PENDING).exists());
+    task.abort();
+    original_task.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn lost_rotation_reply_recovers_after_restart_or_retry() -> Result<()> {
+    use axum::{
+        Json, Router,
+        http::HeaderMap,
+        routing::{get, post},
+    };
+    for restart in [true, false] {
+        let app = fixture(18746);
+        let listener = TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let mut config = app.config();
+        config["relay"] = json!({"enabled":true,"url":url,"token":""});
+        app.commit(&app.config(), config.clone())?;
+        let path = app.dir.join(PENDING);
+        let checkpoint = path.clone();
+        let server = std::sync::Arc::new(std::sync::OnceLock::new());
+        let changed = server.clone();
+        let probe = server.clone();
+        let router = Router::new()
+            .route(
+                "/api/v1/relay/token",
+                post(move |Json(body): Json<Value>| async move {
+                    let state = read_json(&checkpoint).unwrap();
+                    assert_eq!(state["token"], body["token"]);
+                    assert!(state["created_at"].is_i64());
+                    assert!(!state.to_string().contains("private-"));
+                    changed.set(body["token"].clone()).unwrap();
+                    // Simulate truncated confirmation after the remote write succeeded.
+                    "{"
+                }),
+            )
+            .route(
+                "/api/v1/settings",
+                get(move |h: HeaderMap| async move {
+                    assert_eq!(
+                        h["authorization"],
+                        format!("Bearer {}", probe.get().unwrap().as_str().unwrap())
+                    );
+                    Json(json!({"ntfy":{},"rules":{}}))
+                }),
+            );
+        let task = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+        let err = dispatch(&app, "regenerate_token", &Value::Null)
+            .await
+            .unwrap_err();
+        assert!(
+            !err.to_string()
+                .contains(server.get().unwrap().as_str().unwrap())
+        );
+        assert_eq!(app.config(), config);
+        assert!(path.exists());
+        app.patch(&json!({"ntfy":{"fallback_timeout_seconds":30}}))?;
+        let recovered = if restart {
+            let app = App::new(read_json(&app.dir.join("config.json"))?, app.dir.clone());
+            assert!(recover_rotation(&app).await?);
+            app
+        } else {
+            dispatch(&app, "regenerate_token", &Value::Null).await?;
+            app
+        };
+        assert_eq!(
+            recovered.config()["server"]["token"],
+            *server.get().unwrap()
+        );
+        assert_eq!(recovered.config()["relay"]["token"], "");
+        assert_eq!(recovered.config()["ntfy"]["fallback_timeout_seconds"], 30);
+        assert_eq!(
+            read_json(&recovered.dir.join("config.json"))?,
+            recovered.config()
+        );
+        assert!(!path.exists());
+        task.abort();
+    }
+    Ok(())
+}
+
+#[tokio::test]
 async fn failed_rotation_keeps_local_token_until_explicit_fallback() -> Result<()> {
     let (app, path, task) = cloud_fixture().await?;
     let original = app.config();
