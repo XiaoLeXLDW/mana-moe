@@ -23,8 +23,13 @@ $signingDir = Join-Path $androidRoot '.signing'
 $distDir = Join-Path $androidRoot 'build\dist'
 New-Item -ItemType Directory -Force -Path $stage, $distDir | Out-Null
 
+$gradleBuild = Join-Path $androidRoot 'app\build.gradle.kts'
+$versionMatch = Select-String -Path $gradleBuild -Pattern 'versionName\s*=\s*"([^"]+)"' | Select-Object -First 1
+if (-not $versionMatch) { throw "versionName not found in $gradleBuild" }
+$version = $versionMatch.Matches[0].Groups[1].Value
+
 $aligned = Join-Path $stage 'aligned.apk'
-$signed = Join-Path $stage 'ManaMoe-1.1.0.apk'
+$signed = Join-Path $stage "ManaMoe-$version.apk"
 
 & (Join-Path $buildTools 'zipalign.exe') -f -P 16 4 $unsignedApk $aligned
 if ($LASTEXITCODE -ne 0) { throw 'zipalign failed' }
@@ -44,7 +49,7 @@ $passFile = Join-Path $signingDir 'mana-moe-local.pass.dpapi'
 if ($Unsigned -or -not (Test-Path $keystore) -or -not (Test-Path $passFile)) {
     & (Join-Path $buildTools 'zipalign.exe') -c -P 16 4 $aligned
     if ($LASTEXITCODE -ne 0) { throw 'zipalign verification failed' }
-    $destApk = Join-Path $distDir 'ManaMoe-1.1.0-unsigned.apk'
+    $destApk = Join-Path $distDir "ManaMoe-$version-unsigned.apk"
     Copy-Item $aligned $destApk -Force
     Write-Host "Unsigned release: $destApk"
     return
@@ -69,8 +74,8 @@ if ($LASTEXITCODE -ne 0) { throw 'zipalign verification failed' }
 if ($LASTEXITCODE -ne 0) { throw 'apksigner verification failed' }
 
 $hash = (Get-FileHash $signed -Algorithm SHA256).Hash.ToLowerInvariant()
-$destApk = Join-Path $distDir 'ManaMoe-1.1.0.apk'
+$destApk = Join-Path $distDir "ManaMoe-$version.apk"
 Copy-Item $signed $destApk -Force
-[IO.File]::WriteAllText($destApk + '.sha256', "$hash  ManaMoe-1.1.0.apk`n")
+[IO.File]::WriteAllText($destApk + '.sha256', "$hash  ManaMoe-$version.apk`n")
 Write-Host "MANA_MOE_APK=$destApk"
 Write-Host "SHA256=$hash"
