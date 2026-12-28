@@ -2,13 +2,18 @@
 mod listener;
 pub use listener::{Change, listen};
 
-use crate::{App, agy, codex, logs, notify, relay};
+use crate::{
+    App, agy,
+    app::{PAIRING_TTL_SECONDS, generate_random_token},
+    codex, logs, notify, pairing, relay,
+};
 use anyhow::{Context, Result, bail, ensure};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use mana_core::config::{default_config, safe_settings, validate_settings};
+use qrcodegen::{QrCode, QrCodeEcc};
 use reqwest::Url;
 use serde_json::{Value, json};
 use std::{
+    fmt::Write,
     fs::{self, File},
     io::{ErrorKind, Read, Seek, SeekFrom},
     path::Path,
@@ -207,10 +212,32 @@ fn tail(dir: &Path) -> Result<Value> {
     Ok(json!(lines))
 }
 
-fn generate_random_token() -> Result<String> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("生成令牌失败"))?;
-    Ok(URL_SAFE_NO_PAD.encode(bytes))
+pub fn qr(uri: &str) -> Result<String> {
+    let code =
+        QrCode::encode_text(uri, QrCodeEcc::Medium).map_err(|_| anyhow::anyhow!("配对地址过长"))?;
+    let size = code.size() + 8;
+    let mut svg = format!(
+        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 {size} {size}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="{size}" height="{size}" fill="white"/><path fill="black" d=""#
+    );
+    for y in 0..code.size() {
+        for x in 0..code.size() {
+            if code.get_module(x, y) {
+                write!(svg, "M{x} {y}h1v1h-1z")?;
+            }
+        }
+    }
+    svg.push_str("\"/></svg>");
+    Ok(svg)
+}
+
+fn get_pairing(app: &App, config: &Value) -> Result<Value> {
+    let (code, exp) = app.issue_pairing_code(crate::now())?;
+    let mut items = Vec::new();
+    for c in pairing::candidates_with_code(config, &code, exp)? {
+        items
+            .push(json!({"name":c.name,"label":c.label,"lan":c.lan,"uri":c.uri,"svg":qr(&c.uri)?}));
+    }
+    Ok(json!({"candidates":items,"expires_at":exp,"ttl_seconds":PAIRING_TTL_SECONDS}))
 }
 
 const PENDING: &str = "pending-relay-rotation.json";
@@ -328,6 +355,11 @@ async fn sync_token(app: &App, config: &Value, next: &Value, old: &str) -> Resul
 }
 
 pub async fn dispatch(app: &App, method: &str, params: &Value) -> Result<Value> {
+    if method == "get_pairing" {
+        // Issue the code and choose its addresses from the same committed settings.
+        let _guard = app.rotation.lock().await;
+        return get_pairing(app, &app.config());
+    }
     let guard = if matches!(
         method,
         "save_config" | "sync_relay_token" | "regenerate_token"

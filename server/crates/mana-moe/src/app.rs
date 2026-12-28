@@ -1,5 +1,6 @@
 use crate::notify::Notifier;
 use anyhow::{Result, anyhow, ensure};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use mana_core::{
     agy, atomic_json, codex,
     config::{safe_settings, validate_settings},
@@ -8,19 +9,42 @@ use mana_core::{
 };
 use serde_json::{Value, json};
 use std::{
+    collections::VecDeque,
     path::PathBuf,
     sync::{Arc, Mutex},
     time::Instant,
 };
+use subtle::ConstantTimeEq;
 
 pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
+}
+
+#[cfg(any(windows, test))]
+pub const PAIRING_TTL_SECONDS: i64 = 300;
+
+pub fn generate_random_token() -> Result<String> {
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|_| anyhow!("生成令牌失败"))?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+#[derive(Default)]
+struct PairingCodeStore {
+    active: VecDeque<(String, i64)>,
+}
+
+impl PairingCodeStore {
+    fn prune(&mut self, time: i64) {
+        self.active.retain(|(_, exp)| *exp > time);
+    }
 }
 
 #[derive(Clone)]
 pub struct App {
     pub dir: PathBuf,
     state: Arc<Mutex<State>>,
+    pairing_codes: Arc<Mutex<PairingCodeStore>>,
     #[cfg(windows)]
     pub rebind: Arc<std::sync::OnceLock<tokio::sync::mpsc::Sender<crate::desktop::Change>>>,
     #[cfg(windows)]
@@ -88,10 +112,43 @@ impl App {
             notifier: Arc::new(Notifier::new(dir.join("events.json"))),
             dir,
             state: Arc::new(Mutex::new(state)),
+            pairing_codes: Arc::default(),
         }
     }
     pub fn config(&self) -> Value {
         self.state.lock().unwrap().config.clone()
+    }
+    #[cfg(any(windows, test))]
+    pub fn issue_pairing_code(&self, time: i64) -> Result<(String, i64)> {
+        let code = generate_random_token()?;
+        let exp = time + PAIRING_TTL_SECONDS;
+        let mut codes = self.pairing_codes.lock().unwrap();
+        codes.prune(time);
+        if codes.active.len() >= 16 {
+            codes.active.pop_front();
+        }
+        codes.active.push_back((code.clone(), exp));
+        Ok((code, exp))
+    }
+    pub fn exchange_pairing_code(&self, code: &str, time: i64) -> bool {
+        let mut codes = self.pairing_codes.lock().unwrap();
+        codes.prune(time);
+        let count = codes.active.len();
+        codes
+            .active
+            .retain(|(expected, _)| !bool::from(expected.as_bytes().ct_eq(code.as_bytes())));
+        codes.active.len() != count
+    }
+    // As in commit, lock state before codes. A rotation must never give an old
+    // code access to the replacement token, even during a slow HTTP upload.
+    pub fn pairing_config(&self, code: &str) -> Option<Value> {
+        let state = self.state.lock().unwrap();
+        self.exchange_pairing_code(code, now())
+            .then(|| state.config.clone())
+    }
+    #[cfg(any(windows, test))]
+    pub fn invalidate_pairing_codes(&self) {
+        self.pairing_codes.lock().unwrap().active.clear();
     }
     pub fn codex_config(&self) -> (Value, u64) {
         let state = self.state.lock().unwrap();
@@ -130,9 +187,11 @@ impl App {
         ensure!(state.config == *previous, "设置已更改，请重新加载后再试");
         atomic_json(&self.dir.join("config.json"), &next)
             .map_err(|_| anyhow!("无法写入配置文件，请检查目录权限和磁盘空间"))?;
-        if previous["relay"] != next["relay"]
-            || previous["server"]["token"] != next["server"]["token"]
-        {
+        let token_changed = previous["server"]["token"] != next["server"]["token"];
+        if token_changed {
+            self.invalidate_pairing_codes();
+        }
+        if previous["relay"] != next["relay"] || token_changed {
             state.relay = Value::Null;
             self.notifier.mark_fcm_ready(false, now());
             self.relay_refresh.notify_one();
@@ -273,6 +332,33 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pairing_codes_are_ephemeral_bounded_and_expire_at_the_deadline() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("mana-pair-{}", getrandom::u64().unwrap()));
+        let app = App::new(json!({}), dir.clone());
+        let mut issued = Vec::new();
+        for _ in 0..17 {
+            let (code, exp) = app.issue_pairing_code(1000)?;
+            assert_eq!(exp, 1300);
+            assert_eq!(code.len(), 43);
+            assert_eq!(URL_SAFE_NO_PAD.decode(&code)?.len(), 32);
+            assert!(!issued.contains(&code));
+            issued.push(code);
+        }
+        assert!(!dir.exists());
+        assert!(!App::new(app.config(), dir).exchange_pairing_code(&issued[1], 1000));
+        assert!(!app.exchange_pairing_code(&issued[0], 1000));
+        assert!(app.clone().exchange_pairing_code(&issued[1], 1299));
+        assert!(!app.exchange_pairing_code(&issued[1], 1299));
+        assert!(!app.exchange_pairing_code(&issued[2], 1300));
+        assert!(app.pairing_codes.lock().unwrap().active.is_empty());
+        let (code, _) = app.issue_pairing_code(1300)?;
+        app.invalidate_pairing_codes();
+        assert!(!app.exchange_pairing_code(&code, 1300));
+        Ok(())
+    }
+
     #[cfg(windows)]
     #[tokio::test]
     async fn codex_path_round_trip_rejects_in_flight_sample_before_advancing_rules() -> Result<()> {

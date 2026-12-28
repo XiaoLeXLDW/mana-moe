@@ -24,7 +24,7 @@ Windows 界面基于 WebView2，运行时请确保 `WebView2Loader.dll` 与 `man
 ## 命令行与运行方式
 
 - `check`：只读采样一次，打印归一化的 Codex 额度和 `agy` 检测结果。
-- `pair`：首次运行会自动初始化配置，输出局域网地址和脱敏令牌；加 `--show-token` 会输出完整配对链接，请只在自己可信的终端里看。
+- `pair`：首次运行会自动初始化配置，输出局域网地址和脱敏令牌。离线使用 `--show-token`（别名 `--show`）会输出含长期令牌的 v1 链接，请只在可信终端里查看。
 - `run`（或直接双击 `mana-moe.exe`）：双击会打开主窗口，开机自启时走 `run` 参数默认隐藏在托盘。关掉主窗口后服务照常运行，左键点托盘图标可重新唤出，右键可配对、手动刷新、切换自启或退出。
 - `setup-agy`：预览要写入的配置，`--settings-path <文件>` 可指定测试文件；钩子触发 `statusline` 时只把过滤后的字段发给本机回环地址。
   - `setup-agy --apply` 负责安装或修复钩子，如果原来有第三方 `statusLine` 钩子，确认要覆盖时需显式加 `--replace`（界面里也可以在「关于 → agy 状态栏钩子」点「修复」）。
@@ -36,6 +36,8 @@ Windows 界面基于 WebView2，运行时请确保 `WebView2Loader.dll` 与 `man
 ### 配置、配对与日志
 
 默认数据目录在 `%LOCALAPPDATA%\ManaMoe`（可用全局参数 `--data-dir <目录>` 指定），服务默认监听 `0.0.0.0:18745`，默认字段见 [default_config](crates/mana-core/src/config.rs)。局域网走明文 HTTP，请只在可信内网里用。
+
+在「配对手机」中扫码或复制 v2 链接，手机向电脑兑换访问令牌。链接只含 5 分钟内有效的一次性配对码，不含长期令牌。配对码已用或过期时，点「刷新配对码」再试。退出伴侣或更换本机令牌后，未兑换的配对码全部失效。
 
 远程同步请走 HTTPS 连接[云中继](crates/mana-moe-relay/README.md)，`relay` 下支持 `enabled`、`url`、`token`、`interval_seconds`。手机只存一个 Bearer 令牌，所以只有在中继已启用、地址合法且 `relay.token` 留空或与 `server.token` 一致时，配对二维码和链接才会带上远程地址。不要公开分享二维码、配对链接或 `config.json`。
 

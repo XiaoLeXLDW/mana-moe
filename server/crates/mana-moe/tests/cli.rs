@@ -39,6 +39,9 @@ fn pair_initializes_once_and_requires_opt_in() {
     config["relay"] = json!({"enabled":true,"url":"https://example.invalid/relay"});
     mana_core::atomic_json(&path, &config).unwrap();
     let output = cli(&dir).args(["pair", "--show-token"]).output().unwrap();
+    let alias = cli(&dir).args(["pair", "--show"]).output().unwrap();
+    assert!(output.status.success() && alias.status.success());
+    assert_eq!(output.stdout, alias.stdout);
     let text = String::from_utf8(output.stdout).unwrap();
     let uri = Url::parse(
         text.lines()

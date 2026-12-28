@@ -1,6 +1,6 @@
 # 构建与发布检查
 
-以下命令均在仓库根目录执行。当前版本为 **1.1.0**（Android 包名 `moe.mana.app`，`versionCode` 113），首次构建需要联网。
+以下命令均在仓库根目录执行。当前版本为 **1.1.1**（Android 包名 `moe.mana.app`，`versionCode` 114），首次构建需要联网。
 
 ## Windows PC 伴侣
 
@@ -18,7 +18,7 @@ Pop-Location
 .\scripts\package-server.ps1
 ```
 
-编译出的可执行文件位于 `server/target/release/`（图标由 `windres` 自动嵌入）。打包脚本会自动读取 Cargo 版本号，在 `dist/` 下生成 `ManaMoe-Server-1.1.0-windows-x64.zip` 和 `.sha256` 校验文件。命令行参数见 [PC 伴侣说明](../server/README.md)。
+编译出的可执行文件位于 `server/target/release/`（图标由 `windres` 自动嵌入）。打包脚本会自动读取 Cargo 版本号，在 `dist/` 下生成 `ManaMoe-Server-1.1.1-windows-x64.zip` 和 `.sha256` 校验文件。命令行参数见 [PC 伴侣说明](../server/README.md)。
 
 ## Linux 中继
 
@@ -52,7 +52,7 @@ cargo build --locked --release -p mana-moe-relay --target x86_64-unknown-linux-m
 .\android\build.ps1 -Unsigned
 ```
 
-脚本会自动调用 `android/scripts/bootstrap.ps1` 在项目内准备好 JDK 和 SDK，跑完 Debug 单测、Debug/Release 的 Lint 和构建，并校验 16 KiB 页对齐；依赖缓存好之后可以加 `-Offline`。开发调试直接装 `android/app/build/outputs/apk/debug/app-debug.apk`，未签名的 `android/build/dist/ManaMoe-1.1.0-unsigned.apk` 不能直接安装。
+脚本会自动调用 `android/scripts/bootstrap.ps1` 在项目内准备好 JDK 和 SDK，跑完 Debug 单测、Debug/Release 的 Lint 和构建，并校验 16 KiB 页对齐；依赖缓存好之后可以加 `-Offline`。开发调试直接装 `android/app/build/outputs/apk/debug/app-debug.apk`，未签名的 `android/build/dist/ManaMoe-1.1.1-unsigned.apk` 不能直接安装。
 
 Linux 下配好 `JAVA_HOME` 和 `ANDROID_HOME` 后，直接跑和 CI 一样的命令即可：
 
@@ -66,14 +66,14 @@ cd android
 - 仓库默认不包含 `android/app/google-services.json`，公开版默认关闭 FCM。要自建 FCM 推送的话，在自己的 Firebase 项目里注册相同包名，把客户端配置文件放到该路径后重新构建；对应的服务账号 JSON 只放在中继服务器上。
 - 如果本地放了 `android/app/google-services.json`，打公开包时加上 `-PublicRelease`（`.\android\build.ps1 -PublicRelease`），脚本会自动跳过 Firebase 配置并校验 APK 资源里没有混入个人 Firebase 字段。
 - Windows 本地签名默认读取 `android/.signing/mana-moe-local.jks`（别名 `manamoe`，密钥库与密钥密码相同）及同目录的 DPAPI 密文密码 `mana-moe-local.pass.dpapi`（在同一 Windows 账号下通过 `Read-Host -AsSecureString | ConvertFrom-SecureString` 生成）。
-- 两个文件都就绪后运行 `.\android\build.ps1`，会自动完成对齐、签名和证书校验，输出 `android/build/dist/ManaMoe-1.1.0.apk` 和 `.sha256`；缺少签名文件或传了 `-Unsigned` 则只生成未签名包。发更新版时注意核对签名证书指纹与上一版一致。
+- 两个文件都就绪后运行 `.\android\build.ps1`，会自动完成对齐、签名和证书校验，输出 `android/build/dist/ManaMoe-1.1.1.apk` 和 `.sha256`；缺少签名文件或传了 `-Unsigned` 则只生成未签名包。发更新版时注意核对签名证书指纹与上一版一致。
 
 ## CI 与发版核对
 
 GitHub Actions 里的两个工作流都会先跑仓库检查：服务端工作流负责测试并打包 Windows 伴侣和 Linux 静态中继，Android 工作流在无 Firebase 配置下跑单测、Lint 并输出 Debug 与未签名 Release APK。CI 不保存签名密钥，也不自动发版。
 
 发版前自己按顺序过一遍：
-1. 核对 Cargo 版本、Android 版本、`CHANGELOG.md` 和待打标签（如 `v1.1.0`），暂存改动后跑通 `.\scripts\verify-repository.ps1` 并确认 CI 全绿。
+1. 核对 Cargo 版本、Android 版本、`CHANGELOG.md` 和待打标签（如 `v1.1.1`），暂存改动后跑通 `.\scripts\verify-repository.ps1` 并确认 CI 全绿。
 2. 拿一个干净目录解压 Windows ZIP，实测图标、托盘、扫码配对、同步和退出；真机实测 APK 安装/覆盖升级、通知和小组件。
 3. 确认发行包里没有夹带个人配置或密钥，用 `Get-FileHash -Algorithm SHA256 文件名` 核对每个产物和对应的 `.sha256`（中继二进制同理）。
 4. 把验好的产物和校验文件上传到 GitHub Releases，构建产物本身不要提交进源码仓库。

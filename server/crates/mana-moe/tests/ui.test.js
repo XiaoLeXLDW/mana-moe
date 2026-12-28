@@ -8,7 +8,7 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const {createContext, runInContext} = require('node:vm');
 
-async function preview(page = 'server') {
+async function preview(page = 'server', window = {}) {
   const nodes = new Map();
   function get(key) {
     if (!nodes.has(key)) nodes.set(key, {
@@ -16,6 +16,8 @@ async function preview(page = 'server') {
     });
     return nodes.get(key);
   }
+  const html = readFileSync(join(__dirname, '../ui/index.html'), 'utf8');
+  get('#pairing-notice').innerHTML = html.match(/<template id="pairing-notice">([\s\S]*?)<\/template>/)[1];
   const dialog = get('dialog');
   dialog.showModal = () => dialog.open = true;
   dialog.close = value => {
@@ -26,7 +28,9 @@ async function preview(page = 'server') {
   get('#current-relay-token').reportValidity = function() { return !!this.value; };
   const relayToken = {dataset: {field: 'relay.token'}, querySelector: get, scrollIntoView() {}};
   const app = createContext({
-    window: {}, location: {search: '?mock=1&page=' + page}, URL, URLSearchParams, structuredClone,
+    window, location: {search: '?mock=1&page=' + page}, URL, URLSearchParams, structuredClone,
+    Date: class extends Date {}, crypto: require('node:crypto').webcrypto, btoa,
+    navigator: {clipboard: {writeText() {}}},
     document: {
       documentElement: get('html'), images: [], fonts: {}, addEventListener() {},
       querySelector: get, querySelectorAll: key => key === '[data-field]' ? [relayToken] : [],
@@ -47,6 +51,91 @@ async function preview(page = 'server') {
   };
   return {app, get, rpc, sent: method => calls.filter(c => c.method === method).map(c => c.params)};
 }
+
+function click(app, action) {
+  return app.click({dataset: {action}, closest() {}});
+}
+
+test('pairing shares one short-lived code across addresses and refreshes it on demand', async () => {
+  const {app, get, sent, rpc} = await preview('pairing');
+  const content = get('#content');
+  assert.match(content.innerHTML, /一次性配对码（5 分钟内有效，不含长期令牌，扫码兑换一次即失效）/);
+  assert.match(content.innerHTML, /刷新配对码/);
+  async function link(index) {
+    get('#address').value = String(index);
+    await click(app, 'copyLink');
+    const url = new URL(sent('copy_to_clipboard').at(-1).text);
+    assert.equal(url.protocol + '//' + url.host, 'manamoe://pair');
+    assert.equal(url.searchParams.get('v'), '2');
+    assert.match(url.searchParams.get('code'), /^[\w-]{43}$/);
+    assert.equal(url.searchParams.has('token'), false);
+    assert.equal(url.searchParams.get('name'), 'MY-PC');
+    return url.searchParams;
+  }
+  const first = await link(0);
+  await click(app, 'next');
+  const other = await link(1);
+  assert.notEqual(first.get('lan'), other.get('lan'));
+  assert.equal(first.get('code'), other.get('code'));
+  assert.equal(first.get('exp'), other.get('exp'));
+  assert.equal(first.get('remote'), 'https://relay.example.com');
+  assert.equal(sent('get_pairing').length, 0);
+  await rpc('save_config', {relay: {enabled: false}});
+  app.Date.now = () => Number(first.get('exp')) * 1000;
+  await click(app, 'reload');
+  assert.equal(sent('get_pairing').length, 1);
+  assert.match(content.innerHTML, /value="1" selected/);
+  const fresh = await link(1);
+  assert.notEqual(first.get('code'), fresh.get('code'));
+  assert.equal(Number(fresh.get('exp')), Number(first.get('exp')) + 300);
+  assert.equal(fresh.has('remote'), false);
+});
+
+test('expired pairing codes cannot be shown or copied, including on tray resume', async () => {
+  const {app, get, sent} = await preview('pairing');
+  get('#address').value = '0';
+  for (const expire of [() => click(app, 'copyLink'), () => app.tick(), () => {
+    app.window.setWindowVisible(false);
+    app.window.setWindowVisible(true);
+  }]) {
+    assert.match(get('#content').innerHTML, /配对二维码/);
+    const expired = app.Date.now() + 300000;
+    app.Date.now = () => expired;
+    await expire();
+    assert.match(get('#content').innerHTML, /配对码已过期/);
+    assert.doesNotMatch(get('#content').innerHTML, /配对二维码|copyLink/);
+    assert.equal(sent('copy_to_clipboard').length, 0);
+    await click(app, 'reload');
+  }
+});
+
+test('pairing failure or a token-bearing link clears the old QR and allows retry', async () => {
+  const {app, get, rpc} = await preview('pairing');
+  const invalid = await rpc('get_pairing');
+  invalid.candidates[0].uri += '&token=EXAMPLE';
+  for (const failure of [async () => { throw Error('unavailable'); }, async () => invalid]) {
+    app.window.mockRpc = (method, params) => method === 'get_pairing' ? failure() : rpc(method, params);
+    await click(app, 'reload');
+    assert.match(get('#content').innerHTML, /刷新配对码/);
+    assert.doesNotMatch(get('#content').innerHTML, /配对二维码|copyLink/);
+    app.window.mockRpc = rpc;
+    await click(app, 'reload');
+    assert.match(get('#content').innerHTML, /配对二维码/);
+  }
+});
+
+test('the desktop preview uses its injected QR and link once', async () => {
+  const {rpc} = await preview();
+  const valid = await rpc('get_pairing');
+  const native = await preview('pairing', {previewPairing: valid});
+  assert.ok(native.get('#content').innerHTML.includes(encodeURIComponent(valid.candidates[0].svg)));
+  native.get('#address').value = '0';
+  await click(native.app, 'copyLink');
+  assert.equal(native.sent('copy_to_clipboard')[0].text, valid.candidates[0].uri);
+  await click(native.app, 'reload');
+  await click(native.app, 'copyLink');
+  assert.notEqual(native.sent('copy_to_clipboard')[1].text, valid.candidates[0].uri);
+});
 
 test('ntfy confirms an offline address change, re-enabling, and each test', async () => {
   const {app, get, sent} = await preview();

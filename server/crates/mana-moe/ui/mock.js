@@ -56,15 +56,16 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
   ].map((message, i) => new Date((now - 181 + i * 11) * 1000).toISOString() + ' ' + message);
   let autostart = true;
 
-  // Browser-only placeholder. The desktop preview supplies a scannable QR from Rust.
-  function placeholder() {
+  // The desktop preview supplies the initial QR and matching link from Rust.
+  let previewPairing = window.previewPairing;
+  function placeholder(seed) {
     let path = '';
     for (let x = 0; x < 41; x++) {
       for (let y = 0; y < 41; y++) {
         const r = Math.max(Math.min(x, 40 - x), Math.min(y, 40 - y));
         const finder = r < 8 && (x < 8 || y < 8);
         const square = Math.max(Math.abs(Math.min(x, 40 - x) - 3), Math.abs(Math.min(y, 40 - y) - 3));
-        if (finder ? square === 3 || square < 2 : Math.sin(172 * x + 233 * y + x * y) > 0) {
+        if (finder ? square === 3 || square < 2 : Math.sin(172 * x + 233 * y + x * y + seed.charCodeAt(x)) > 0) {
           path += 'M' + x + ' ' + y + 'h1v1h-1z';
         }
       }
@@ -74,7 +75,7 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
 
   window.mockRpc = async (method, params) => {
     switch (method) {
-      case 'app_info': return {version: window.previewVersion || '1.1.0', github: 'https://github.com/XiaoLeXLDW/mana-moe'};
+      case 'app_info': return {version: window.previewVersion || '1.1.1', github: 'https://github.com/XiaoLeXLDW/mana-moe'};
       case 'get_config': return structuredClone(config);
       case 'save_config':
         if (params.relay) checkRelay(params.relay);
@@ -117,13 +118,31 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
         };
       case 'tail_logs': return messages.slice();
       case 'clear_logs': messages.length = 0; return true;
-      case 'pairing_info':
-        return [20, 21].map((last, i) => {
+      case 'get_pairing': {
+        const issued = Math.floor(Date.now() / 1000);
+        if (previewPairing?.expires_at > issued) {
+          const initial = previewPairing;
+          previewPairing = null;
+          return initial;
+        }
+        const ttl_seconds = 300;
+        const expires_at = issued + ttl_seconds;
+        const code = generateToken();
+        const {enabled, url} = config.relay;
+        const remote = enabled && url && (!secrets.relay || secrets.relay === secrets.server);
+        const candidates = [20, 21].map((last, i) => {
           const ip = [192, 168, 1, last].join('.');
           const lan = 'http://' + ip + ':' + config.server.port;
-          return {name: 'MY-PC', lan, label: i ? 'Wi-Fi' : '以太网', svg: window.previewQr?.[i] || placeholder(),
-            uri: 'manamoe://pair?v=1&lan=' + encodeURIComponent(lan) + '&token=' + secrets.server + '&name=MY-PC'};
+          const params = new URLSearchParams({v: '2', lan});
+          if (remote) params.set('remote', relayBase(url));
+          params.set('code', code);
+          params.set('exp', expires_at);
+          params.set('name', 'MY-PC');
+          return {name: 'MY-PC', lan, label: i ? 'Wi-Fi' : '以太网', svg: placeholder(i + code),
+            uri: 'manamoe://pair?' + params};
         });
+        return {candidates, expires_at, ttl_seconds};
+      }
       case 'autostart': return autostart = params.enabled ?? autostart;
       case 'agy_hook': return {installed: true, stale: false, foreign: false};
       case 'browse_file': return null;

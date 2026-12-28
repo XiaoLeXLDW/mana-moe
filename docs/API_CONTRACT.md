@@ -1,27 +1,48 @@
 # Mana Moe 接口契约（v1）
 
-PC 伴侣与 Linux 中继使用 UTF-8 JSON，时间戳为 Unix 秒。除 `GET /api/v1/health` 外，请求都应携带一个 `Authorization: Bearer <token>` 请求头。写入请求使用 JSON 对象，PC 上限 1 MiB，中继上限 2 MiB。PC 默认监听 `0.0.0.0:18745`，明文 HTTP 仅限可信局域网。中继对外使用 HTTPS。
+PC 伴侣与 Linux 中继使用 UTF-8 JSON，时间戳为 Unix 秒。除 `GET /api/v1/health` 和 PC 的 `POST /api/v1/pairing/exchange` 外，请求都应携带一个 `Authorization: Bearer <token>` 请求头。写入请求使用 JSON 对象，PC 默认上限 1 MiB，中继上限 2 MiB。PC 默认监听 `0.0.0.0:18745`，明文 HTTP 仅限可信局域网。中继对外使用 HTTPS。
 
 ## 配对链接
 
-二维码与复制链接使用同一种 URI。以下令牌为占位符。
+PC 界面的二维码与复制链接使用 v2。方括号内的 `remote` 参数可省略。
 
 ```text
-manamoe://pair?v=1&lan=http%3A%2F%2Fpc.example.org%3A18745&remote=https%3A%2F%2Frelay.example.org&token=EXAMPLE&name=PC
+manamoe://pair?v=2&lan=<LAN_URL>[&remote=<REMOTE_URL>]&code=<ONE_TIME_CODE>&exp=<UNIX_SECS>&name=<PC_NAME>
+```
+
+- v2 链接不含 `token`。PC 将 32 字节安全随机数按 Base64 `URL_SAFE_NO_PAD` 编码为 43 个字符的 `code`。`exp` 是到期时间（Unix 秒）。配对码有效期为 300 秒，只能成功兑换一次。
+- 同一次签发的所有网卡地址共用一个配对码。刷新会签发新码，PC 仅在内存中保留最近 16 个未过期且未使用的码。退出 PC 伴侣或更换 PC 访问令牌后，所有未使用的配对码立即失效。
+
+离线命令 `mana-moe pair --show-token`（别名 `mana-moe pair --show`）保留 v1，链接直接包含完整访问令牌，无需兑换。以下令牌是占位符，回环地址仅供示例，手机配对时请使用可访问的 PC 地址。
+
+```text
+manamoe://pair?v=1&lan=http%3A%2F%2F127.0.0.1%3A18745&remote=https%3A%2F%2Frelay.example.org&token=EXAMPLE&name=PC
 ```
 
 - `manamoe://pair` 后直接接查询串，无路径或片段。参数值按 UTF-8 表单编码，先按 `&` 和首个 `=` 分割再解码。字面加号写作 `%2B`。拒绝未知键、重复键、控制字符、格式字符和替换字符。
-- 必填 `v=1`、`lan`、`token`。令牌长度 1–512 个 UTF-16 代码单元，不含空白。可选 `name` 去除首尾空白后最多 64 个 Unicode 码点。
-- `lan` 和可选的非空 `remote` 是 HTTP 或 HTTPS 基础地址，必须含主机，不能含用户信息、查询或片段。显式端口为 1–65535。客户端追加 API 路径。
+- v1 必填 `v=1`、`lan`、`token`。令牌长度 1–512 个 UTF-16 代码单元，不含空白。可选 `name` 去除首尾空白后最多 64 个 Unicode 码点。
+- `lan` 和可选的非空 `remote` 是 HTTP 或 HTTPS 基础地址，必须含主机，不能含用户信息、查询或片段。显式端口为 1–65535。Android 仅允许 `lan` 对私网 IP 或回环地址使用 HTTP，`remote` 使用 HTTP 时限回环地址。客户端追加 API 路径。
 - 手机只保存一个令牌。PC 仅在中继启用、地址有效且中继令牌为空或与服务令牌一致时附加 `remote`。用户确认后覆盖两个地址和令牌，缺少 `remote` 时清空远程地址。真实链接不可写入日志。
+
+## `POST /api/v1/pairing/exchange`
+
+用户核对并确认 v2 链接后，手机向 `lan` 指向的 PC 提交 `{"code":"..."}`，无需 Bearer 令牌。请求体上限 4096 字节，读取超时为 10 秒。不要将配对码发给中继。
+
+成功返回 HTTP 200 和 `Cache-Control: no-store`。当中继与 PC 共用令牌且满足上述条件时，响应还会附带 `remote`。
+
+```json
+{"ok":true,"token":"...","name":"..."}
+```
+
+请求体超限、读取超时、JSON 格式错误或缺少字符串字段 `code` 时返回 400。配对码无效、过期或已使用均返回 401。PC 按来源 IP 合并统计配对码兑换和 Bearer 鉴权的失败次数。30 秒内连续失败 16 次后，限流期间返回 429。
 
 ## `GET /api/v1/health`
 
 ```json
-{"ok":true,"app":"mana-moe-daemon","version":"1.1.0","server_time":1795590000}
+{"ok":true,"app":"mana-moe-daemon","version":"1.1.1","server_time":1795590000}
 ```
 
-中继的 `app` 为 `mana-moe-relay`，另含 `pc_online`、`pc_last_push_at`、`fcm_enabled`、`fcm_devices`、`fcm_last_delivery_at`、`fcm_last_error`。两端的 `version` 均取自各自的 Cargo 包版本。接口路径 `v1`、快照 `schema_version: 1` 和配对 `v=1` 各自表示协议版本，不随应用版本递增。Android 1.1.0 的 versionCode 为 113。
+中继的 `app` 为 `mana-moe-relay`，另含 `pc_online`、`pc_last_push_at`、`fcm_enabled`、`fcm_devices`、`fcm_last_delivery_at`、`fcm_last_error`。两端的 `version` 均取自各自的 Cargo 包版本。接口路径 `v1`、快照 `schema_version: 1` 和配对 `v=1` 或 `v=2` 各自表示协议版本，不随应用版本递增。Android 1.1.1 的 `versionCode` 为 114。
 
 ## `GET /api/v1/snapshot`
 ```json

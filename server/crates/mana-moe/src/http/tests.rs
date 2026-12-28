@@ -6,6 +6,7 @@ use std::{fs, path::PathBuf};
 const TOKEN: &str = "api-private-token";
 
 struct Server {
+    app: App,
     base: String,
     client: Client,
     dir: PathBuf,
@@ -34,7 +35,8 @@ impl Server {
             "rules":{}
         });
         atomic_json(&dir.join("config.json"), &config).unwrap();
-        let api = router(App::new(config, dir.clone()));
+        let app = App::new(config, dir.clone());
+        let api = router(app.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}/api/v1", listener.local_addr().unwrap());
         let task = tokio::spawn(async move {
@@ -48,6 +50,7 @@ impl Server {
             .build()
             .unwrap();
         Self {
+            app,
             base,
             client,
             dir,
@@ -81,6 +84,147 @@ impl Server {
     async fn get(&self, path: &str) -> Value {
         self.request("GET", path, Value::Null, 200).await
     }
+
+    async fn exchange(&self, code: &str) -> (u16, Value) {
+        let response = self
+            .client
+            .post(format!("{}/pairing/exchange", self.base))
+            .json(&json!({"code":code}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        (response.status().as_u16(), response.json().await.unwrap())
+    }
+}
+
+#[tokio::test]
+async fn pairing_exchange_redeems_once_and_keeps_other_responses_filtered() {
+    let srv = Server::start().await;
+    let (code, _) = srv.app.issue_pairing_code(now()).unwrap();
+    let denied = (401, json!({"error":"unauthorized"}));
+    assert_eq!(srv.exchange(&format!("{code} ")).await, denied);
+    assert_eq!(
+        srv.exchange(&code).await,
+        (
+            200,
+            json!({"ok":true,"token":TOKEN,"name":pairing::pc_name()})
+        )
+    );
+    assert_eq!(srv.exchange(&code).await, denied);
+    let (expired, _) = srv.app.issue_pairing_code(now() - 300).unwrap();
+    assert_eq!(srv.exchange(&expired).await, denied);
+    assert_eq!(srv.exchange(TOKEN).await, denied);
+
+    // Seed a sensitive response directly, bypassing the normal ingest input filter.
+    srv.app
+        .notifier
+        .persist(&[json!({"message":TOKEN})], now())
+        .unwrap();
+    assert!(contains_secret(&srv.app.config(), &srv.app.snapshot()));
+    for path in ["/snapshot", "/events"] {
+        assert_eq!(srv.request("GET", path, Value::Null, 500).await, json!({}));
+    }
+}
+
+#[tokio::test]
+async fn simultaneous_pairing_requests_have_exactly_one_winner() {
+    let srv = Server::start().await;
+    let (code, _) = srv.app.issue_pairing_code(now()).unwrap();
+    let (a, b) = tokio::join!(srv.exchange(&code), srv.exchange(&code));
+    let (success, failure) = if a.0 == 200 { (a, b) } else { (b, a) };
+    assert_eq!(success.0, 200);
+    assert_eq!(success.1["token"], TOKEN);
+    assert_eq!(failure, (401, json!({"error":"unauthorized"})));
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn token_rotation_revokes_all_codes_and_new_exchange_only_returns_shared_remote() {
+    let srv = Server::start().await;
+    let old = srv.app.issue_pairing_code(now()).unwrap().0;
+    let another = srv.app.issue_pairing_code(now()).unwrap().0;
+    crate::desktop::dispatch(&srv.app, "regenerate_token", &json!({}))
+        .await
+        .unwrap();
+    for code in [old, another] {
+        assert_eq!(
+            srv.exchange(&code).await,
+            (401, json!({"error":"unauthorized"}))
+        );
+    }
+    let previous = srv.app.config();
+    let mut next = previous.clone();
+    next["relay"] = json!({"enabled":true, "url":"https://relay.example.org/base/", "token":""});
+    srv.app.commit(&previous, next).unwrap();
+    let fresh = srv.app.issue_pairing_code(now()).unwrap().0;
+    assert_eq!(
+        srv.exchange(&fresh).await,
+        (
+            200,
+            json!({
+                "ok":true, "name":pairing::pc_name(), "token":previous["server"]["token"],
+                "remote":"https://relay.example.org/base"
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn pairing_exchange_checks_json_and_limits_bytes_before_spending_code() {
+    let srv = Server::start().await;
+    let (code, _) = srv.app.issue_pairing_code(now()).unwrap();
+    let mut valid = json!({"code":code}).to_string();
+    valid.push_str(&" ".repeat(PAIRING_BODY_LIMIT - valid.len()));
+    for body in [
+        "{".to_owned(),
+        "[]".to_owned(),
+        "{}".to_owned(),
+        json!({"code":42}).to_string(),
+        format!("{valid} "),
+        valid.clone(),
+    ] {
+        let response = srv
+            .client
+            .post(format!("{}/pairing/exchange", srv.base))
+            .body(body.clone())
+            .send()
+            .await
+            .unwrap();
+        if body == valid {
+            assert_eq!(response.status(), 200);
+        } else {
+            assert_eq!(response.status(), 400);
+            assert_eq!(
+                response.json::<Value>().await.unwrap(),
+                json!({"error":"invalid request"})
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn pairing_failures_are_rate_limited_by_peer_before_consuming_a_valid_code() {
+    let srv = Server::start().await;
+    let (code, _) = srv.app.issue_pairing_code(now()).unwrap();
+    for i in 0..=MAX_FAILURES {
+        let response = srv
+            .client
+            .post(format!("{}/pairing/exchange", srv.base))
+            .header("X-Forwarded-For", format!("192.0.2.{i}"))
+            .json(&json!({"code":"A".repeat(43)}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), if i == MAX_FAILURES { 429 } else { 401 });
+    }
+    assert_eq!(
+        srv.exchange(&code).await,
+        (429, json!({"error":"too many requests"}))
+    );
+    srv.request("GET", "/settings", Value::Null, 429).await;
+    assert_eq!(srv.get("/health").await["ok"], true);
+    assert!(srv.app.exchange_pairing_code(&code, now()));
 }
 
 #[test]
@@ -130,7 +274,7 @@ async fn ordinary_topics_never_block_the_snapshot() {
 }
 
 #[tokio::test]
-async fn health_public_all_other_routes_require_authentication() {
+async fn only_health_and_post_pairing_exchange_are_public() {
     let srv = Server::start().await;
     let body: Value = srv
         .client
@@ -143,6 +287,7 @@ async fn health_public_all_other_routes_require_authentication() {
         .unwrap();
     assert_eq!(body["app"], "mana-moe-daemon");
     for (method, path) in [
+        ("GET", "/pairing/exchange"),
         ("GET", "/snapshot"),
         ("GET", "/events"),
         ("GET", "/settings"),
@@ -160,8 +305,11 @@ async fn health_public_all_other_routes_require_authentication() {
             }
             assert_eq!(req.send().await.unwrap().status(), 401);
         }
+        // A valid Bearer resets the peer's failure count between route checks.
+        assert_eq!(srv.get("/snapshot").await["schema_version"], 1);
     }
-    assert_eq!(srv.get("/snapshot").await["schema_version"], 1);
+    srv.request("GET", "/pairing/exchange", Value::Null, 404)
+        .await;
     srv.request("GET", "/other", Value::Null, 404).await;
 }
 

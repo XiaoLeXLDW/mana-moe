@@ -1,10 +1,13 @@
 //! WebView2 is restricted to a single embedded document. No HTTP server exposes desktop RPC.
 use super::{Ui, copy, message, wide};
-use crate::{agy, desktop, logs, pairing, startup};
+use crate::{
+    agy,
+    app::{PAIRING_TTL_SECONDS, generate_random_token},
+    desktop, logs, startup,
+};
 use anyhow::{Context, Result, ensure};
-use qrcodegen::{QrCode, QrCodeEcc};
 use serde_json::{Value, json};
-use std::{borrow::Cow, fmt::Write, path::PathBuf, ptr::null, sync::mpsc::Sender};
+use std::{borrow::Cow, path::PathBuf, ptr::null, sync::mpsc::Sender};
 use windows_sys::{
     Win32::{
         Foundation::HWND,
@@ -66,18 +69,21 @@ pub fn create(hwnd: HWND, profile: PathBuf, query: String, tx: Sender<Event>) ->
     let preview = !query.is_empty();
     let mut builder = WebViewBuilder::new_with_web_context(&mut ctx);
     if preview {
-        let codes = [20, 21]
-            .map(|last| {
-                let ip = [192, 168, 1, last].map(|v| v.to_string()).join(".");
-                qr(&format!(
-                    "manamoe://pair?v=1&lan=http%3A%2F%2F{ip}%3A18745&token=EXAMPLE&name=MY-PC"
-                ))
-            })
-            .into_iter()
-            .collect::<Result<Vec<_>>>()?;
+        // Isolated sample data only. Never issue a real pairing code in preview.
+        let code = generate_random_token()?;
+        let exp = crate::now() + PAIRING_TTL_SECONDS;
+        let mut items = Vec::new();
+        for (last, label) in [(20, "以太网"), (21, "Wi-Fi")] {
+            let ip = [192, 168, 1, last].map(|v| v.to_string()).join(".");
+            let uri = format!(
+                "manamoe://pair?v=2&lan=http%3A%2F%2F{ip}%3A18745&remote=https%3A%2F%2Frelay.example.com&code={code}&exp={exp}&name=MY-PC"
+            );
+            items.push(json!({"name":"MY-PC","lan":format!("http://{ip}:18745"),
+                "label":label,"uri":uri,"svg":desktop::qr(&uri)?}));
+        }
         builder = builder.with_initialization_script(format!(
-            "window.previewQr={};window.previewVersion={};",
-            json!(codes),
+            "window.previewPairing={};window.previewVersion={};",
+            json!({"candidates":items,"expires_at":exp,"ttl_seconds":PAIRING_TTL_SECONDS}),
             json!(VERSION)
         ));
     }
@@ -117,24 +123,6 @@ pub fn create(hwnd: HWND, profile: PathBuf, query: String, tx: Sender<Event>) ->
             }
         })
         .build(&Host(hwnd))?)
-}
-
-fn qr(uri: &str) -> Result<String> {
-    let code =
-        QrCode::encode_text(uri, QrCodeEcc::Medium).map_err(|_| anyhow::anyhow!("配对地址过长"))?;
-    let size = code.size() + 8;
-    let mut svg = format!(
-        r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 {size} {size}" shape-rendering="crispEdges"><rect x="-4" y="-4" width="{size}" height="{size}" fill="white"/><path fill="black" d=""#
-    );
-    for y in 0..code.size() {
-        for x in 0..code.size() {
-            if code.get_module(x, y) {
-                write!(svg, "M{x} {y}h1v1h-1z")?;
-            }
-        }
-    }
-    svg.push_str("\"/></svg>");
-    Ok(svg)
 }
 
 fn browse(hwnd: HWND) -> Result<Value> {
@@ -203,13 +191,6 @@ impl Ui {
                     startup::set(on)?;
                 }
                 return Ok(Some(json!(startup::enabled()?)));
-            }
-            "pairing_info" => {
-                let mut items = Vec::new();
-                for c in pairing::candidates(&self.app.config())? {
-                    items.push(json!({"name":c.name,"label":c.label,"lan":c.lan,"uri":c.uri,"svg":qr(&c.uri)?}));
-                }
-                return Ok(Some(Value::Array(items)));
             }
             "copy_to_clipboard" => copy(hwnd, p["text"].as_str().context("缺少复制内容")?)?,
             "open_data_dir" | "open_logs" | "open_github" => {
@@ -343,7 +324,7 @@ mod tests {
     }
     #[test]
     fn pairing_svg_has_quiet_zone_and_never_interpolates_payload() {
-        let svg = qr("manamoe://pair?token=<script>").unwrap();
+        let svg = desktop::qr("manamoe://pair?token=<script>").unwrap();
         assert!(
             svg.contains("viewBox=\"-4 -4 ")
                 && svg.contains("M0 0h1v1h-1z")

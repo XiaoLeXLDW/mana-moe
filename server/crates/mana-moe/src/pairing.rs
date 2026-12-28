@@ -1,5 +1,5 @@
-//! The tray and CLI share both the address order and the exact QR payload.
-use anyhow::{Context, Result};
+//! The tray and offline CLI share address ranking and relay selection.
+use anyhow::{Context, Result, ensure};
 use reqwest::Url;
 use serde_json::Value;
 use std::{env, net::Ipv4Addr};
@@ -172,7 +172,7 @@ fn ranked(mut addresses: Vec<Address>) -> Vec<(String, &'static str)> {
         .collect()
 }
 
-fn remote(relay: &Value, token: &str) -> Option<Url> {
+pub(crate) fn remote(relay: &Value, token: &str) -> Option<Url> {
     // The phone has just one bearer token for both endpoints.
     if relay["enabled"] != true
         || !(relay["token"].is_null() || relay["token"] == "" || relay["token"] == token)
@@ -182,24 +182,52 @@ fn remote(relay: &Value, token: &str) -> Option<Url> {
     crate::relay::parse_url(relay["url"].as_str()?).ok()
 }
 
-fn pairing_uri(lan: &str, remote: Option<&Url>, token: &str, name: &str) -> String {
+pub(crate) fn pc_name() -> String {
+    env::var("COMPUTERNAME")
+        .or_else(|_| env::var("HOSTNAME"))
+        .unwrap_or_else(|_| "ManaMoe".to_owned())
+}
+
+enum Credential<'a> {
+    Token(&'a str),
+    Code(&'a str, i64),
+}
+
+fn pairing_uri(lan: &str, remote: Option<&Url>, credential: Credential<'_>, name: &str) -> String {
     let mut url = Url::parse("manamoe://pair").unwrap();
     let mut query = url.query_pairs_mut();
-    query.append_pair("v", "1").append_pair("lan", lan);
+    let version = match credential {
+        Credential::Token(_) => "1",
+        Credential::Code(..) => "2",
+    };
+    query.append_pair("v", version).append_pair("lan", lan);
     if let Some(base) = remote {
         query.append_pair("remote", base.as_str().trim_end_matches('/'));
     }
-    query.append_pair("token", token).append_pair("name", name);
+    match credential {
+        Credential::Token(token) => query.append_pair("token", token),
+        Credential::Code(code, exp) => query
+            .append_pair("code", code)
+            .append_pair("exp", &exp.to_string()),
+    }
+    .append_pair("name", name);
     drop(query);
     url.into()
 }
 
 pub fn candidates(cfg: &Value) -> Result<Vec<Candidate>> {
+    build_candidates(cfg, None)
+}
+
+#[cfg(any(windows, test))]
+pub fn candidates_with_code(cfg: &Value, code: &str, exp: i64) -> Result<Vec<Candidate>> {
+    build_candidates(cfg, Some((code, exp)))
+}
+
+fn build_candidates(cfg: &Value, code: Option<(&str, i64)>) -> Result<Vec<Candidate>> {
     crate::relay::validate_config(cfg)?;
     let token = cfg["server"]["token"].as_str().context("missing token")?;
-    let name = env::var("COMPUTERNAME")
-        .or_else(|_| env::var("HOSTNAME"))
-        .unwrap_or_else(|_| "ManaMoe".to_owned());
+    let name = pc_name();
     let port = crate::port(cfg)?;
     let host = cfg["server"]["host"].as_str().unwrap_or("0.0.0.0");
     let mut hosts = match host {
@@ -215,18 +243,35 @@ pub fn candidates(cfg: &Value) -> Result<Vec<Candidate>> {
         hosts.push((name.clone(), "主机名"));
     }
     let remote = remote(&cfg["relay"], token);
-    Ok(hosts
+    hosts
         .into_iter()
         .map(|(host, label)| {
             let lan = format!("http://{host}:{port}");
-            Candidate {
+            let credential = if let Some((code, exp)) = code {
+                // Check before form encoding, including any secrets embedded in URL paths.
+                let fields = serde_json::json!([
+                    lan,
+                    remote.as_ref().map(Url::as_str),
+                    code,
+                    exp.to_string(),
+                    name
+                ]);
+                ensure!(
+                    !crate::http::contains_secret(cfg, &fields),
+                    "配对链接包含敏感信息"
+                );
+                Credential::Code(code, exp)
+            } else {
+                Credential::Token(token)
+            };
+            Ok(Candidate {
                 name: name.clone(),
-                uri: pairing_uri(&lan, remote.as_ref(), token, &name),
+                uri: pairing_uri(&lan, remote.as_ref(), credential, &name),
                 lan,
                 label: label.to_owned(),
-            }
+            })
         })
-        .collect())
+        .collect()
 }
 
 pub fn pair(cfg: &Value, show: bool) -> Result<()> {
@@ -295,6 +340,61 @@ mod tests {
     }
 
     #[test]
+    fn v2_uses_only_the_code_and_keeps_v1_address_selection() {
+        let token = "fixture_token_1234567890";
+        let code = "A".repeat(43);
+        let mut cfg = json!({
+            "server":{"host":"10.0.0.1","port":18746,"token":token},
+            "relay":{"enabled":true,"url":"https://example.invalid/r/"}
+        });
+        for relay_token in ["", token, "another"] {
+            cfg["relay"]["token"] = json!(relay_token);
+            let old = candidates(&cfg).unwrap();
+            let new = candidates_with_code(&cfg, &code, 1_800_000_000).unwrap();
+            assert_eq!(new.len(), 1);
+            let (old, new) = (&old[0], &new[0]);
+            assert!(old.uri.starts_with("manamoe://pair?v=1&lan="));
+            assert!(old.uri.contains(&format!("&token={token}&name=")));
+            assert_eq!(new.lan, old.lan);
+            assert_eq!(new.label, old.label);
+            assert_eq!(new.name, old.name);
+            assert!(new.uri.starts_with("manamoe://pair?v=2&lan="));
+            assert!(!new.uri.contains(token) && !new.uri.contains("another"));
+            let url = Url::parse(&new.uri).unwrap();
+            let params = url
+                .query_pairs()
+                .collect::<std::collections::HashMap<_, _>>();
+            assert!(!params.contains_key("token"));
+            assert_eq!(params["v"], "2");
+            assert_eq!(params["lan"], "http://10.0.0.1:18746");
+            assert_eq!(params["code"], code);
+            assert_eq!(params["exp"], "1800000000");
+            assert_eq!(params["name"], new.name);
+            if relay_token == "another" {
+                assert!(!params.contains_key("remote"));
+                assert_eq!(url.query_pairs().count(), 5);
+            } else {
+                assert_eq!(params["remote"], "https://example.invalid/r");
+                assert_eq!(url.query_pairs().count(), 6);
+            }
+        }
+    }
+
+    #[test]
+    fn v2_rejects_secrets_in_other_fields_before_encoding() {
+        let code = "A".repeat(43);
+        let mut cfg = json!({
+            "server":{"host":"localhost","token":"special+&=token"},
+            "relay":{"enabled":true,"url":"https://example.invalid/r/special+&=token"}
+        });
+        assert!(candidates_with_code(&cfg, &code, 1_800_000_000).is_err());
+        cfg["relay"]["enabled"] = json!(false);
+        assert!(candidates_with_code(&cfg, &code, 1_800_000_000).is_ok());
+        cfg["server"]["token"] = json!(code);
+        assert!(candidates_with_code(&cfg, &code, 1_800_000_000).is_err());
+    }
+
+    #[test]
     fn remote_requires_shared_token_and_safe_url() {
         let token = "a+&=";
         let mut relay = json!({"enabled":true, "url":"https://example.invalid/r/"});
@@ -302,7 +402,12 @@ mod tests {
         for t in ["", token, "another"] {
             relay["token"] = json!(t);
             let url = remote(&relay, token);
-            let uri = pairing_uri("http://10.0.0.1:18746", url.as_ref(), token, "电脑 & PC");
+            let uri = pairing_uri(
+                "http://10.0.0.1:18746",
+                url.as_ref(),
+                Credential::Token(token),
+                "电脑 & PC",
+            );
             let decoded = Url::parse(&uri).unwrap();
             let params = decoded
                 .query_pairs()

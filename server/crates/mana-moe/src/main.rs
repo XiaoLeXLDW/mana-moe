@@ -19,7 +19,6 @@ mod tray;
 
 use anyhow::{Context, Result, ensure};
 use app::{App, now};
-use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::{Parser, Subcommand};
 use mana_core::{config::default_config, create_json, read_json};
 use reqwest::{Client, redirect};
@@ -79,9 +78,9 @@ enum Command {
     Autostart {
         action: startup::Action,
     },
-    /// Show connection details. Treat --show-token output as a secret.
+    /// Show connection details. --show-token prints a v1 link with the long-lived token.
     Pair {
-        #[arg(long)]
+        #[arg(long, visible_alias = "show")]
         show_token: bool,
     },
 }
@@ -107,10 +106,7 @@ fn load(dir: &Path, create: bool) -> Result<Value> {
             if !create {
                 return Ok(cfg);
             }
-            let mut bytes = [0u8; 32];
-            getrandom::fill(&mut bytes)
-                .map_err(|_| anyhow::anyhow!("random source unavailable"))?;
-            cfg["server"]["token"] = json!(URL_SAFE_NO_PAD.encode(bytes));
+            cfg["server"]["token"] = app::generate_random_token()?.into();
             match create_json(&path, &cfg) {
                 Ok(()) => cfg,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => read_json(&path)?,

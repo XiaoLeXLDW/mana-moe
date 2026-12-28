@@ -1,5 +1,6 @@
 use super::*;
 use crate::{http, runtime};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use mana_core::{atomic_json, read_json};
 use std::{path::PathBuf, time::Duration};
 use tokio::net::{TcpListener, TcpStream};
@@ -16,6 +17,57 @@ fn fixture(port: u16) -> App {
     config["other"] = json!({"credential":"private-other"});
     atomic_json(&dir.join("config.json"), &config).unwrap();
     App::new(config, dir)
+}
+
+#[tokio::test]
+async fn pairing_rpc_generates_a_fresh_v2_qr_and_exchanges_over_loopback() -> Result<()> {
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let app = fixture(listener.local_addr()?.port());
+    let service = http::router(app.clone()).into_make_service_with_connect_info::<http::Peer>();
+    let task = tokio::spawn(async move { axum::serve(listener, service).await });
+    let mut codes = Vec::new();
+    for _ in 0..2 {
+        let before = crate::now();
+        let result = dispatch(&app, "get_pairing", &Value::Null).await?;
+        let exp = result["expires_at"].as_i64().unwrap();
+        assert!((before + 300..=crate::now() + 300).contains(&exp));
+        assert_eq!(result["ttl_seconds"], 300);
+        assert!(!result.to_string().contains("private-"));
+        let item = &result["candidates"][0];
+        let uri = item["uri"].as_str().unwrap();
+        assert_eq!(item["svg"], qr(uri)?);
+        let url = Url::parse(uri)?;
+        let params = url
+            .query_pairs()
+            .collect::<std::collections::HashMap<_, _>>();
+        assert_eq!(params["v"], "2");
+        assert!(!params.contains_key("token"));
+        assert_eq!(params["exp"], exp.to_string());
+        assert_eq!(params["name"], item["name"].as_str().unwrap());
+        assert_eq!(params["lan"], item["lan"].as_str().unwrap());
+        codes.push((params["lan"].to_string(), params["code"].to_string()));
+    }
+    assert_ne!(codes[0].1, codes[1].1);
+    dispatch(&app, "save_config", &json!({"radar":{"enabled":true}})).await?;
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(Duration::from_secs(5))
+        .build()?;
+    let (lan, code) = &codes[1];
+    let reply = client
+        .post(format!("{lan}/api/v1/pairing/exchange"))
+        .json(&json!({"code":code}))
+        .send()
+        .await?
+        .error_for_status()?;
+    assert_eq!(
+        reply.json::<Value>().await?["token"],
+        app.config()["server"]["token"]
+    );
+    dispatch(&app, "regenerate_token", &Value::Null).await?;
+    assert!(!app.exchange_pairing_code(&codes[0].1, crate::now()));
+    task.abort();
+    Ok(())
 }
 
 #[tokio::test]
@@ -242,6 +294,7 @@ async fn lost_rotation_reply_recovers_after_restart_or_retry() -> Result<()> {
         let mut config = app.config();
         config["relay"] = json!({"enabled":true,"url":url,"token":""});
         app.commit(&app.config(), config.clone())?;
+        let (code, _) = app.issue_pairing_code(crate::now())?;
         let path = app.dir.join(PENDING);
         let checkpoint = path.clone();
         let server = std::sync::Arc::new(std::sync::OnceLock::new());
@@ -294,6 +347,7 @@ async fn lost_rotation_reply_recovers_after_restart_or_retry() -> Result<()> {
             *server.get().unwrap()
         );
         assert_eq!(recovered.config()["relay"]["token"], "");
+        assert!(!recovered.exchange_pairing_code(&code, crate::now()));
         assert_eq!(recovered.config()["ntfy"]["fallback_timeout_seconds"], 30);
         assert_eq!(
             read_json(&recovered.dir.join("config.json"))?,
@@ -317,6 +371,7 @@ async fn failed_rotation_keeps_local_token_until_explicit_fallback() -> Result<(
     )
     .await?;
     for params in [Value::Null, json!({"sync_relay":true})] {
+        let (code, _) = app.issue_pairing_code(crate::now())?;
         let error = dispatch(&app, "regenerate_token", &params)
             .await
             .unwrap_err()
@@ -326,6 +381,7 @@ async fn failed_rotation_keeps_local_token_until_explicit_fallback() -> Result<(
             "云中继鉴权失败（HTTP 401）：服务器当前令牌与本机旧令牌不一致"
         );
         assert_eq!(app.config(), original);
+        assert!(app.exchange_pairing_code(&code, crate::now()));
         assert_eq!(read_json(&app.dir.join("config.json"))?, original);
     }
     for patch in [

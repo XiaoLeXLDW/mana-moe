@@ -1,4 +1,4 @@
-use crate::{App, now};
+use crate::{App, now, pairing};
 use axum::{
     Json, Router,
     body::to_bytes,
@@ -17,13 +17,19 @@ use std::{
 use subtle::ConstantTimeEq;
 
 const BODY_LIMIT: usize = 1024 * 1024;
+const PAIRING_BODY_LIMIT: usize = 4096;
 const AUTH_WINDOW: Duration = Duration::from_secs(30);
 const MAX_FAILURES: usize = 16;
 
 #[derive(Clone)]
 struct Api {
     app: App,
-    failures: Arc<Mutex<HashMap<IpAddr, (Instant, usize)>>>,
+    limiter: Arc<Mutex<Limiter>>,
+}
+
+#[derive(Default)]
+struct Limiter {
+    failures: HashMap<IpAddr, (Instant, usize)>,
 }
 
 #[derive(Clone)]
@@ -39,6 +45,14 @@ impl Peer {
             port: stream.local_addr().ok().map(|addr| addr.port()),
         }
     }
+
+    // Keep-alive connections can outlive the listener that accepted them.
+    fn stale(&self, config: &Value) -> bool {
+        config["server"]["port"]
+            .as_u64()
+            .is_some_and(|p| self.port.map(u64::from) != Some(p))
+            || (config["server"]["host"] == "127.0.0.1" && !self.ip.is_loopback())
+    }
 }
 
 impl
@@ -51,39 +65,87 @@ impl
 }
 
 pub fn router(app: App) -> Router {
-    // Authenticate before route dispatch and before buffering any request body.
+    // Only pairing accepts a bounded body before authentication.
     Router::new().fallback(handle).with_state(Api {
         app,
-        failures: Arc::default(),
+        limiter: Arc::default(),
     })
 }
 
-impl Api {
-    fn authorize(&self, ip: IpAddr, req: &Request, config: &Value) -> Result<(), StatusCode> {
-        let mut failures = self.failures.lock().unwrap();
-        if let Some((start, attempts)) = failures.get(&ip)
+impl Limiter {
+    fn check(&self, ip: IpAddr) -> Result<(), StatusCode> {
+        if let Some((start, attempts)) = self.failures.get(&ip)
             && start.elapsed() < AUTH_WINDOW
             && *attempts >= MAX_FAILURES
         {
             return Err(StatusCode::TOO_MANY_REQUESTS);
         }
+        Ok(())
+    }
+
+    fn verify<T>(
+        &mut self,
+        ip: IpAddr,
+        authenticate: impl FnOnce() -> Result<T, StatusCode>,
+    ) -> Result<T, StatusCode> {
+        self.check(ip)?;
+        let result = authenticate();
+        if result.is_ok() {
+            self.failures.remove(&ip);
+        } else {
+            self.failures
+                .retain(|_, (start, _)| start.elapsed() < AUTH_WINDOW);
+            if self.failures.len() < 4096 || self.failures.contains_key(&ip) {
+                self.failures.entry(ip).or_insert((Instant::now(), 0)).1 += 1;
+            }
+        }
+        result
+    }
+}
+
+impl Api {
+    fn authorize(&self, ip: IpAddr, req: &Request, config: &Value) -> Result<(), StatusCode> {
         let token = config["server"]["token"].as_str().unwrap_or("");
         let mut auth = req.headers().get_all(header::AUTHORIZATION).iter();
         let supplied = auth
             .next()
             .and_then(|v| v.as_bytes().strip_prefix(b"Bearer "));
-        if !token.is_empty()
-            && auth.next().is_none()
-            && supplied.is_some_and(|s| bool::from(s.ct_eq(token.as_bytes())))
-        {
-            failures.remove(&ip);
-            return Ok(());
+        self.limiter.lock().unwrap().verify(ip, || {
+            (!token.is_empty()
+                && auth.next().is_none()
+                && supplied.is_some_and(|s| bool::from(s.ct_eq(token.as_bytes()))))
+            .then_some(())
+            .ok_or(StatusCode::UNAUTHORIZED)
+        })
+    }
+
+    async fn exchange(&self, peer: &Peer, req: Request) -> Result<Value, StatusCode> {
+        self.limiter.lock().unwrap().check(peer.ip)?;
+        let body = read_body(req.into_body(), PAIRING_BODY_LIMIT).await;
+        // Recheck after the upload, before spending a code, even for concurrent requests.
+        let config = self.limiter.lock().unwrap().verify(peer.ip, || {
+            let obj = body?;
+            let code = obj["code"].as_str().ok_or(StatusCode::BAD_REQUEST)?;
+            self.app
+                .pairing_config(code)
+                .ok_or(StatusCode::UNAUTHORIZED)
+        })?;
+        if peer.stale(&config) {
+            return Err(StatusCode::FORBIDDEN);
         }
-        failures.retain(|_, (start, _)| start.elapsed() < AUTH_WINDOW);
-        if failures.len() < 4096 || failures.contains_key(&ip) {
-            failures.entry(ip).or_insert((Instant::now(), 0)).1 += 1;
+        let token = config["server"]["token"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .ok_or(StatusCode::UNAUTHORIZED)?;
+        let mut reply = json!({"ok":true,"name":pairing::pc_name()});
+        if let Some(url) = pairing::remote(&config["relay"], token) {
+            reply["remote"] = url.as_str().trim_end_matches('/').into();
         }
-        Err(StatusCode::UNAUTHORIZED)
+        if contains_secret(&config, &reply) {
+            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+        }
+        reply["token"] = token.into();
+        Ok(reply)
     }
 }
 
@@ -120,17 +182,18 @@ async fn handle(
     req: Request,
 ) -> Response {
     let config = api.app.config();
-    // Keep-alive connections can outlive the listener that accepted them.
-    let stale = config["server"]["port"]
-        .as_u64()
-        .is_some_and(|p| peer.port.map(u64::from) != Some(p))
-        || (config["server"]["host"] == "127.0.0.1" && !peer.ip.is_loopback());
-    let result = if stale {
+    let result = if peer.stale(&config) {
         Err(StatusCode::FORBIDDEN)
     } else if req.method() == Method::GET && req.uri().path() == "/api/v1/health" {
         Ok(
             json!({"ok":true,"app":"mana-moe-daemon","version":env!("CARGO_PKG_VERSION"),"server_time":now()}),
         )
+    } else if req.method() == Method::POST && req.uri().path() == "/api/v1/pairing/exchange" {
+        match api.exchange(&peer, req).await {
+            // Only the successfully redeemed token may leave the response filter.
+            Ok(reply) => return response(StatusCode::OK, reply),
+            Err(code) => Err(code),
+        }
     } else if let Err(code) = api.authorize(peer.ip, &req, &config) {
         Err(code)
     } else {
@@ -153,6 +216,10 @@ async fn handle(
         code = StatusCode::INTERNAL_SERVER_ERROR;
         obj = json!({});
     }
+    response(code, obj)
+}
+
+fn response(code: StatusCode, obj: Value) -> Response {
     (code, [(header::CACHE_CONTROL, "no-store")], Json(obj)).into_response()
 }
 
@@ -183,6 +250,14 @@ fn operation_error(err: anyhow::Error) -> StatusCode {
     }
 }
 
+async fn read_body(body: axum::body::Body, limit: usize) -> Result<Value, StatusCode> {
+    let bytes = tokio::time::timeout(Duration::from_secs(10), to_bytes(body, limit))
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)
+}
+
 async fn dispatch(app: &App, config: &Value, req: Request) -> Result<Value, StatusCode> {
     let (parts, body) = req.into_parts();
     let path = parts.uri.path();
@@ -197,11 +272,7 @@ async fn dispatch(app: &App, config: &Value, req: Request) -> Result<Value, Stat
         ) => (),
         _ => return Err(StatusCode::NOT_FOUND),
     }
-    let bytes = tokio::time::timeout(Duration::from_secs(10), to_bytes(body, BODY_LIMIT))
-        .await
-        .map_err(|_| StatusCode::BAD_REQUEST)?
-        .map_err(|_| StatusCode::BAD_REQUEST)?;
-    let obj: Value = serde_json::from_slice(&bytes).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let obj = read_body(body, BODY_LIMIT).await?;
     // Reject a credential supplied verbatim as an extra input field too.
     let secret_key = ["server", "ntfy", "relay"]
         .iter()

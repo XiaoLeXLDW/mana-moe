@@ -91,7 +91,7 @@ function applyTheme() {
 systemTheme.addEventListener('change', applyTheme);
 applyTheme();
 
-let page, info, snapshot, config, draft, addresses, hook, autostart;
+let page, info, snapshot, config, draft, pairingInfo, hook, autostart;
 let busy = false, disconnected = false, autoScroll = true, lines = [];
 let refreshSequence = 0;
 let hostVisible = true;
@@ -166,6 +166,7 @@ function relayStatus() {
 }
 function tick() {
   if (!hostVisible || document.hidden || !snapshot) return;
+  if (page === 'pairing') return expirePairing();
   if ($('#relay')) $('#relay').innerHTML = relayStatus();
   if (page !== 'overview') return;
   all('[data-reset]').forEach(el => el.textContent = countdown(+el.dataset.reset));
@@ -224,22 +225,61 @@ function renderOverview() {
   tick();
 }
 
-function pairing(index = 0) {
-  const title = header(pages.pairing);
+function pairingHeader(extra = '') {
+  return header(pages.pairing, extra + action('reload', '刷新配对码', 'refresh'));
+}
+function clearPairing(message) {
+  pairingInfo = null;
+  content.innerHTML = pairingHeader() + `<div class="empty" role="status">${esc(message)}</div>`;
+}
+function expirePairing() {
+  if (pairingInfo && pairingInfo.expires_at <= now()) clearPairing('配对码已过期，请刷新配对码。');
+}
+async function loadPairing() {
+  const selected = pairingInfo?.candidates[$('#address')?.value]?.lan;
+  clearPairing('正在生成配对码…');
+  try {
+    const result = await rpc('get_pairing');
+    if (!Number.isSafeInteger(result?.expires_at) || result.ttl_seconds !== 300 || !Array.isArray(result.candidates)) {
+      throw new Error('配对信息无效');
+    }
+    for (const item of result.candidates) {
+      const params = new URL(item.uri).searchParams;
+      if (!item.svg || !item.lan || !item.uri.startsWith('manamoe://pair?') ||
+          params.get('v') !== '2' || params.has('token') || params.get('lan') !== item.lan ||
+          !/^[\w-]{43}$/.test(params.get('code')) || params.get('exp') !== String(result.expires_at)) {
+        throw new Error('配对链接无效');
+      }
+    }
+    pairingInfo = result;
+    renderPairing(Math.max(0, result.candidates.findIndex(item => item.lan === selected)));
+  } catch (error) {
+    clearPairing('无法生成配对码，请重试。');
+    fail(error);
+  }
+}
+function renderPairing(index = 0) {
+  expirePairing();
+  if (!pairingInfo) return;
+  const {candidates: addresses, expires_at} = pairingInfo;
   const item = addresses[index];
-  if (!item) return title + `<div class="empty">暂时没有可配对的地址${action('server','检查访问范围')}</div>`;
+  if (!item) {
+    content.innerHTML = pairingHeader() + `<div class="empty">暂时没有可配对的地址${action('server','检查访问范围')}</div>`;
+    return;
+  }
+  const title = pairingHeader(chip(new Date(expires_at * 1000).toTimeString().slice(0, 8) + ' 到期', 'amber'));
   const local = item.label === '仅本机' || config.server.host === '127.0.0.1';
   const options = addresses.map(({lan, label}, i) =>
     `<option value="${i}" ${i === index ? 'selected' : ''}>${esc(lan.replace(/^https?:\/\//, ''))} · ${esc(label)}${i || local ? '' : '（推荐）'}</option>`);
-  return title + `<div class="pair">
+  content.innerHTML = title + `<div class="pair">
     <article class="glass">
       <h2>${icon('monitor')}${esc(item.name)}<i></i></h2>
       <div class="qr"><img alt="配对二维码" src="data:image/svg+xml,${encodeURIComponent(item.svg)}"></div>
       <div class="address"><select aria-label="配对地址" id="address">${options.join('')}</select></div>
       <div class="row">${action('copyLink', '复制配对链接', 'copy', 'primary')}
-      ${local ? action('server', '设置访问范围') : addresses.length > 1 ? action('next', '换一个地址', 'refresh') : action('reload', '刷新地址', 'refresh')}</div>
+      ${local ? action('server', '设置访问范围') : addresses.length > 1 ? action('next', '换一个地址', 'refresh') : ''}</div>
       <p>${local ? '仅本机地址无法直连手机，请开启局域网访问。' : '手机与电脑连接同一网络后，用 App 扫码配对。'}</p>
-      <small>二维码和链接含访问令牌，请勿分享给他人。</small>
+      ${$('#pairing-notice').innerHTML}
     </article>
   </div>`;
 }
@@ -579,7 +619,6 @@ async function navigate(target) {
   try {
     if (dirty() && !await ask('放弃未保存的更改？','离开此页将撤销尚未应用的设置。','放弃并离开')) return;
     const next = await rpc('get_config');
-    if (target === 'pairing') addresses = await rpc('pairing_info');
     if (target === 'about') {
       [autostart, hook] = await Promise.all([
         rpc('autostart').catch(() => null),
@@ -590,6 +629,7 @@ async function navigate(target) {
     status();
     draft = null;
     page = target;
+    if (page !== 'pairing') pairingInfo = null;
     all('[data-page]').forEach(el => el.setAttribute('aria-current', el.dataset.page === page ? 'page' : 'false'));
     content.dataset.page = page;
     content.scrollTop = 0;
@@ -602,7 +642,7 @@ async function navigate(target) {
           `<div class="segment">${glyph('list','列表视图','list')}${glyph('ring','环形视图','ring')}</div>`) + '<div id="overview"></div>';
         renderOverview();
         break;
-      case 'pairing': content.innerHTML = pairing(); break;
+      case 'pairing': await loadPairing(); break;
       case 'server': case 'rules': settings(); break;
       case 'logs':
         content.innerHTML = header('日志', toggle('自动滚动','scroll',autoScroll) +
@@ -625,6 +665,7 @@ window.showPage = target => {
 window.setWindowVisible = visible => {
   const wasHidden = !hostVisible;
   hostVisible = !!visible;
+  if (hostVisible && page === 'pairing') expirePairing();
   if (hostVisible && wasHidden && !busy && !navigating) refresh().catch(() => {});
 };
 
@@ -731,9 +772,12 @@ async function click(button) {
       toast('已请求刷新额度');
       break;
     case 'server': return navigate('server');
-    case 'next': content.innerHTML = pairing((+$('#address').value + 1) % addresses.length); break;
+    case 'next': return renderPairing((+$('#address').value + 1) % pairingInfo.candidates.length);
     case 'reload': return navigate('pairing');
-    case 'copyLink': return copy(addresses[+$('#address').value].uri);
+    case 'copyLink':
+      expirePairing();
+      if (pairingInfo) return copy(pairingInfo.candidates[+$('#address').value].uri);
+      break;
     case 'save': return save(false);
     case 'undo': settings(); break;
     case 'test': return save(true);
@@ -775,7 +819,7 @@ document.addEventListener('click', async event => {
 content.addEventListener('input', async event => {
   const input = event.target;
   const key = input.dataset.key;
-  if (input.id === 'address') return content.innerHTML = pairing(+input.value);
+  if (input.id === 'address') return renderPairing(+input.value);
   if (input.id === 'exclude' && input.value) {
     update('rules.excluded_windows', excludedWindows([...draft.rules.excluded_windows, input.value]));
     $('#exclusions').outerHTML = exclusions();
