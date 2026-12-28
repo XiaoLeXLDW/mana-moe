@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import moe.mana.app.Pairing
 import moe.mana.app.model.LocalAppConfig
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.net.URL
@@ -18,7 +19,7 @@ internal fun String.isCleartextLan(): Boolean = startsWith("http://", ignoreCase
 internal class TrustedLan(context: Context) {
     private val connectivity = context.applicationContext.getSystemService(ConnectivityManager::class.java)
 
-    private fun activeLan(): Network? {
+    fun activeLan(): Network? {
         val manager = connectivity ?: return null
         val network = manager.activeNetwork ?: return null
         val caps = manager.getNetworkCapabilities(network) ?: return null
@@ -30,9 +31,15 @@ internal class TrustedLan(context: Context) {
         return network
     }
 
-    fun confirm(config: LocalAppConfig) {
+    // Only the exchange may use this network until the PC has returned a valid token.
+    fun openPairing(url: URL, network: Network?): HttpURLConnection {
+        if (network == null || network != activeLan()) throw IOException("当前局域网不可用")
+        return network.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection
+    }
+
+    fun confirm(config: LocalAppConfig, pairedNetwork: Network? = null) {
         grant = if (config.allowCleartextLan && config.lanBaseUrl.isCleartextLan()) {
-            activeLan()?.let { Grant(config.pairingRevision, it) }
+            (pairedNetwork ?: activeLan())?.let { Grant(config.pairingRevision, it) }
         } else null
     }
 

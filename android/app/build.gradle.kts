@@ -16,8 +16,8 @@ android {
         applicationId = "moe.mana.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 113
-        versionName = "1.1.0"
+        versionCode = 114
+        versionName = "1.1.1"
         buildConfigField("boolean", "FCM_CONFIGURED", fcmConfigured.toString())
         manifestPlaceholders["fcmConfigured"] = fcmConfigured
     }
@@ -52,6 +52,11 @@ kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
     }
+}
+
+// Only local JVM tests use the JDK's loopback HttpServer.
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinJvmCompile>().configureEach {
+    if (name.endsWith("UnitTestKotlin")) compilerOptions.noJdk.set(false)
 }
 
 dependencies {

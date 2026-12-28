@@ -1,6 +1,7 @@
 package moe.mana.app.ui
 
 import android.app.Application
+import android.net.Network
 import androidx.lifecycle.AndroidViewModel
 import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.CoroutineScope
@@ -44,7 +45,25 @@ enum class ManaTab(val titleZh: String) {
 
 sealed interface PairingDialog {
     data object Paste : PairingDialog
-    data class Review(val pairing: Pairing) : PairingDialog
+    data class Review(val pairing: Pairing, val exchanging: Boolean = false) : PairingDialog {
+        fun isExpired(nowEpochSeconds: Long): Boolean =
+            pairing.expiresAt > 0L && pairing.expiresAt < nowEpochSeconds - 30L
+
+        fun applyTo(config: LocalAppConfig, token: String) = config.copy(
+            lanBaseUrl = pairing.lan,
+            primaryBaseUrl = pairing.remote,
+            bearerToken = token,
+            allowCleartextLan = pairing.lan.isCleartextLan() && pairing.remote.isEmpty(),
+        )
+
+        internal fun exchangedConfig(
+            config: LocalAppConfig, result: Result<String>, bindingCurrent: Boolean, networkCurrent: Boolean,
+        ): Result<LocalAppConfig> = result.mapCatching { token ->
+            check(bindingCurrent) { "配对信息已变更，请重新扫码" }
+            check(networkCurrent) { "局域网已切换，请连接电脑所在的局域网并刷新二维码后重试" }
+            applyTo(config, token)
+        }
+    }
     data object ConfirmLan : PairingDialog
     data class Message(val text: String) : PairingDialog
 }
@@ -263,6 +282,7 @@ class ManaController(private val appContext: Application) : AndroidViewModel(app
     }
 
     fun dismissPairing() {
+        if ((_state.value.pairingDialog as? PairingDialog.Review)?.exchanging == true) return
         _state.update { it.copy(pairingDialog = null) }
     }
 
@@ -281,15 +301,36 @@ class ManaController(private val appContext: Application) : AndroidViewModel(app
 
     fun confirmPairing(review: PairingDialog.Review) {
         val current = _state.value
-        if (current.pairingDialog !== review) return
+        if (current.pairingDialog !== review || review.exchanging) return
         val pairing = review.pairing
-        val config = current.config.copy(
-            lanBaseUrl = pairing.lan,
-            primaryBaseUrl = pairing.remote,
-            bearerToken = pairing.token,
-            allowCleartextLan = pairing.lan.isCleartextLan() && pairing.remote.isEmpty(),
-        )
-        saveConnection(config, pairing = true)
+        if (!pairing.isOneTimeCode) {
+            saveConnection(review.applyTo(current.config, pairing.token), pairing = true)
+            return
+        }
+        if (review.isExpired(System.currentTimeMillis() / 1000L)) {
+            showPairingMessage("一次性配对码已过期，请在电脑端刷新二维码后重试")
+            return
+        }
+
+        val network = if (pairing.lan.isCleartextLan()) repository.lan.activeLan() else null
+        val pending = review.copy(exchanging = true)
+        _state.update { it.copy(pairingDialog = pending) }
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                api.exchangePairingCode(pairing.lan, pairing.code) { url -> repository.lan.openPairing(url, network) }
+            }
+            // A new deep link or another binding can supersede this confirmation during IO.
+            if (_state.value.pairingDialog !== pending) return@launch
+            val config = pending.exchangedConfig(
+                _state.value.config, result,
+                bindingCurrent = store.isCurrent(current.config.pairingRevision),
+                networkCurrent = network == null || network == repository.lan.activeLan(),
+            ).getOrElse {
+                showPairingMessage(it.message ?: "一次性配对码兑换失败，请重试")
+                return@launch
+            }
+            saveConnection(config, pairing = true, pairedNetwork = network)
+        }
     }
 
     fun refreshNow(silent: Boolean = false, pairing: Boolean = false) {
@@ -373,14 +414,14 @@ class ManaController(private val appContext: Application) : AndroidViewModel(app
         }
     }
 
-    private fun saveConnection(newConfig: LocalAppConfig, pairing: Boolean = false) {
+    private fun saveConnection(newConfig: LocalAppConfig, pairing: Boolean = false, pairedNetwork: Network? = null) {
         val config = try {
             store.saveConfig(newConfig, rebind = pairing)
         } catch (e: IllegalArgumentException) {
             _state.update { it.copy(pairingDialog = null, statusBanner = e.message) }
             return
         }
-        repository.lan.confirm(config)
+        repository.lan.confirm(config, pairedNetwork)
         val revisionChanged = _state.value.config.pairingRevision != config.pairingRevision
         val saved = if (revisionChanged) buildInitialState() else _state.value
         _state.update {

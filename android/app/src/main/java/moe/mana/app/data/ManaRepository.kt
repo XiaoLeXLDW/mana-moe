@@ -14,6 +14,7 @@ import moe.mana.app.notify.ManaNotifier
 import moe.mana.app.widget.ManaWidgetUpdater
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -340,13 +341,13 @@ internal fun Throwable.isRetryable(): Boolean = when (this) {
 
 internal const val MAX_RESPONSE_BYTES = 2 * 1024 * 1024
 
-internal fun readResponse(stream: InputStream): String {
+internal fun readResponse(stream: InputStream, maxBytes: Int = MAX_RESPONSE_BYTES): String {
     val bytes = ByteArrayOutputStream()
     val buffer = ByteArray(8192)
     while (true) {
-        val count = stream.read(buffer)
+        val count = stream.read(buffer, 0, minOf(buffer.size, maxBytes - bytes.size() + 1))
         if (count < 0) break
-        require(bytes.size() + count <= MAX_RESPONSE_BYTES) { "响应超过 2 MiB" }
+        require(bytes.size() + count <= maxBytes) { "响应超过 ${maxBytes / 1024} KiB" }
         bytes.write(buffer, 0, count)
     }
     return bytes.toString(StandardCharsets.UTF_8.name())
@@ -364,6 +365,62 @@ class ManaApiClient(
 ) {
     @Volatile private var preferredBase: String? = null
     @Volatile private var lastLanProbeAtMs: Long = 0L
+
+    private fun HttpURLConnection.prepareJsonRequest(method: String, connectMs: Int = 5_000, readMs: Int = 8_000) {
+        requestMethod = method
+        connectTimeout = connectMs
+        readTimeout = readMs
+        instanceFollowRedirects = false
+        useCaches = false
+        setRequestProperty("Accept", "application/json")
+        setRequestProperty("User-Agent", "ManaMoeAndroid/${moe.mana.app.BuildConfig.VERSION_NAME}")
+    }
+
+    private fun HttpURLConnection.writeJson(body: String, contentType: String = "application/json; charset=utf-8") {
+        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+        doOutput = true
+        setRequestProperty("Content-Type", contentType)
+        setFixedLengthStreamingMode(bytes.size)
+        outputStream.use { it.write(bytes) }
+    }
+
+    // The QR code grants a single exchange, independent of any existing binding or fallback endpoint.
+    fun exchangePairingCode(
+        lanBaseUrl: String,
+        code: String,
+        openPairingLan: (URL) -> HttpURLConnection = { throw IOException("未确认当前局域网") },
+    ): Result<String> = runCatching {
+        val base = lanBaseUrl.trim().trimEnd('/')
+        require(Pairing.isValidUrl(base, lan = true))
+        Pairing.validateCode(code)
+        val url = URL("$base/api/v1/pairing/exchange")
+        val conn = if (base.isCleartextLan()) openPairingLan(url) else openConnection(url)
+        val body = try {
+            conn.prepareJsonRequest("POST")
+            conn.writeJson(JSONObject().put("code", code).toString(), "application/json")
+            val status = conn.responseCode
+            if (status != 200) throw HttpFailure(status)
+            conn.inputStream.use { readResponse(it, 64 * 1024) }
+        } finally {
+            conn.disconnect()
+        }
+        val json = JSONTokener(body)
+        val response = json.nextValue() as JSONObject
+        require(json.nextClean() == '\u0000' && response.opt("ok") == true)
+        val token = response.opt("token") as String
+        Pairing.validateToken(token)
+        token
+    }.recoverCatching { failure ->
+        // Parser and transport exceptions can include the code, token or response body.
+        val message = when {
+            failure is HttpFailure && failure.code == 401 -> "一次性配对码无效、已使用或已过期，请在电脑端刷新二维码后重试"
+            failure is HttpFailure && failure.code == 429 -> "尝试过于频繁，请稍后再试"
+            failure is IOException && failure !is HttpFailure ->
+                "无法连接电脑局域网以兑换一次性配对码，请确保手机与电脑在同一局域网且电脑端正在运行"
+            else -> "一次性配对码兑换失败，请在电脑端刷新二维码后重试"
+        }
+        error(message)
+    }
 
     internal fun orderedCandidates(
         config: LocalAppConfig,
@@ -404,27 +461,17 @@ class ManaApiClient(
             openLan(url, revision)
         } else openConnection(url)
         try {
-            conn.apply {
-                requestMethod = method
-                connectTimeout = if (directNtfy) 6_000 else if (probeLan) 1_500 else 5_000
-                readTimeout = if (directNtfy) 10_000 else if (probeLan) 4_000 else 8_000
-                instanceFollowRedirects = false
-                useCaches = false
-                setRequestProperty("Accept", "application/json")
-                setRequestProperty("User-Agent", "ManaMoeAndroid/${moe.mana.app.BuildConfig.VERSION_NAME}")
-                if (token.isNotBlank()) setRequestProperty("Authorization", "Bearer $token")
-                if (requestId != null) setRequestProperty("Idempotency-Key", requestId)
-            }
-            if (bodyJson != null) {
-                val bytes = bodyJson.toByteArray(StandardCharsets.UTF_8)
-                conn.doOutput = true
-                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-                conn.setFixedLengthStreamingMode(bytes.size)
-                conn.outputStream.use { it.write(bytes) }
-            }
+            conn.prepareJsonRequest(
+                method,
+                connectMs = if (directNtfy) 6_000 else if (probeLan) 1_500 else 5_000,
+                readMs = if (directNtfy) 10_000 else if (probeLan) 4_000 else 8_000,
+            )
+            if (token.isNotBlank()) conn.setRequestProperty("Authorization", "Bearer $token")
+            if (requestId != null) conn.setRequestProperty("Idempotency-Key", requestId)
+            if (bodyJson != null) conn.writeJson(bodyJson)
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            val body = stream?.use(::readResponse).orEmpty()
+            val body = stream?.use { readResponse(it) }.orEmpty()
             return code to body
         } finally {
             conn.disconnect()

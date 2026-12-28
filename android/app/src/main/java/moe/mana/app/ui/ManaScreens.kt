@@ -251,11 +251,11 @@ fun ManaRootScreen(
             },
         )
     }
-    state.pairingDialog?.let { PairingPrompt(it, controller) }
+    state.pairingDialog?.let { PairingPrompt(it, controller, state.nowEpochSeconds) }
 }
 
 @Composable
-private fun PairingPrompt(dialog: PairingDialog, controller: ManaController) {
+private fun PairingPrompt(dialog: PairingDialog, controller: ManaController, nowEpochSeconds: Long) {
     val p = LocalManaPalette.current
     var link by remember(dialog) { mutableStateOf("") }
     AlertDialog(
@@ -285,7 +285,6 @@ private fun PairingPrompt(dialog: PairingDialog, controller: ManaController) {
                 )
                 is PairingDialog.Review -> {
                     val pairing = dialog.pairing
-                    val prefix = if (pairing.token.length > 4) pairing.token.take(4) else ""
                     Column(
                         modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -293,12 +292,32 @@ private fun PairingPrompt(dialog: PairingDialog, controller: ManaController) {
                         Text("电脑名称：${pairing.name.ifBlank { "未命名" }}")
                         Text("局域网地址：${pairing.lan}")
                         Text("远程地址：${pairing.remote.ifBlank { "未设置" }}")
-                        Text("伴侣令牌：$prefix••••")
-                        Text("确认后将替换当前地址和令牌，并立即同步。请仅配对你信任的电脑。", color = p.warnAmber)
+                        if (pairing.isOneTimeCode) {
+                            Text("一次性配对码（扫码后向电脑兑换访问令牌，单次有效）")
+                            if (!dialog.exchanging) {
+                                Text(
+                                    when {
+                                        pairing.expiresAt == 0L -> "请尽快兑换，有效期以电脑端为准。"
+                                        dialog.isExpired(nowEpochSeconds) -> "配对码已过期，请在电脑端刷新二维码后重试。"
+                                        pairing.expiresAt <= nowEpochSeconds -> "配对码可能已过期，以电脑端校验为准。"
+                                        else -> "距配对码过期还有 ${TimeFormatters.formatCountdown(pairing.expiresAt, nowEpochSeconds)}"
+                                    },
+                                    color = p.warnAmber,
+                                )
+                            }
+                            Text("兑换成功后才会替换当前地址和令牌，并立即同步。请仅配对你信任的电脑。", color = p.warnAmber)
+                        } else {
+                            val prefix = if (pairing.token.length > 4) pairing.token.take(4) else ""
+                            Text("伴侣令牌：$prefix••••")
+                            Text("确认后将替换当前地址和令牌，并立即同步。请仅配对你信任的电脑。", color = p.warnAmber)
+                        }
                         if (pairing.lan.isCleartextLan()) {
+                            if (pairing.isOneTimeCode) {
+                                Text("本次兑换将通过局域网 HTTP 明文发送配对码并接收令牌。", color = p.warnAmber)
+                            }
                             Text(
                                 if (pairing.remote.isBlank()) "确认即信任当前 Wi-Fi 或以太网。HTTP 将明文发送令牌，切换网络或进程重启后需重新确认。"
-                                else "默认只走 HTTPS 中继，可在设置中单独授权当前局域网。",
+                                else "配对后默认只走 HTTPS 中继，可在设置中单独授权当前局域网。",
                                 color = p.warnAmber,
                             )
                         }
@@ -317,15 +336,18 @@ private fun PairingPrompt(dialog: PairingDialog, controller: ManaController) {
                     enabled = link.isNotBlank(),
                     onClick = { controller.reviewPairing(link) },
                 ) { Text("下一步") }
-                is PairingDialog.Review -> Button(onClick = { controller.confirmPairing(dialog) }) {
-                    Text("确认配对")
+                is PairingDialog.Review -> Button(
+                    enabled = !dialog.exchanging && !dialog.isExpired(nowEpochSeconds),
+                    onClick = { controller.confirmPairing(dialog) },
+                ) {
+                    Text(if (dialog.exchanging) "正在兑换…" else "确认配对")
                 }
                 PairingDialog.ConfirmLan -> Button(onClick = controller::confirmLan) { Text("信任并保存") }
                 is PairingDialog.Message -> TextButton(onClick = controller::dismissPairing) { Text("知道了") }
             }
         },
         dismissButton = {
-            if (dialog !is PairingDialog.Message) {
+            if (dialog !is PairingDialog.Message && !(dialog is PairingDialog.Review && dialog.exchanging)) {
                 TextButton(onClick = controller::dismissPairing) { Text("取消") }
             }
         },

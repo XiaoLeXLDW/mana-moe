@@ -1,5 +1,6 @@
 package moe.mana.app
 
+import com.sun.net.httpserver.HttpServer
 import moe.mana.app.data.Endpoint
 import moe.mana.app.data.MAX_RESPONSE_BYTES
 import moe.mana.app.data.ManaApiClient
@@ -23,8 +24,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
+import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
 import java.net.URL
+import java.util.concurrent.ConcurrentLinkedQueue
 
 class ManaContractTest {
 
@@ -50,6 +53,117 @@ class ManaContractTest {
     companion object {
         const val SNAPSHOT = """{"schema_version":1,"generated_at":10,"daemon":{"status":"running","stale":false},"quotas":[]}"""
         const val SETTINGS = """{"ntfy":{"mode":"always"},"rules":{"quota_drop_step_percent":12}}"""
+        private const val CODE = "one-time-test-code"
+        private const val TOKEN = "test-pc-token"
+        private const val EXCHANGED = """{"ok":true,"token":"$TOKEN","name":"PC","remote":"https://relay.invalid"}"""
+    }
+
+    private fun localExchange(status: Int, response: String) = localExchanges(status to response).single()
+
+    private fun localExchanges(vararg responses: Pair<Int, String>): List<Result<String>> {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val requests = ConcurrentLinkedQueue<List<String?>>()
+        server.createContext("/") { exchange ->
+            exchange.use {
+                val (status, response) = responses.getOrNull(requests.size) ?: (500 to "")
+                requests.add(listOf(
+                    it.requestMethod, it.requestURI.toString(), it.requestHeaders.getFirst("Content-Type"),
+                    it.requestHeaders.getFirst("Authorization"), it.requestBody.bufferedReader().readText(),
+                ))
+                if (status in 300..399) it.responseHeaders.set("Location", "/redirected")
+                it.sendResponseHeaders(status, 0) // Chunked, with no Content-Length to enforce the limit for us.
+                it.responseBody.write(response.toByteArray())
+            }
+        }
+        server.start()
+        try {
+            val base = "http://127.0.0.1:${server.address.port}/"
+            val api = ManaApiClient()
+            val results = responses.map { api.exchangePairingCode(base, CODE) }
+            val expected = listOf("POST", "/api/v1/pairing/exchange", "application/json", null, """{"code":"$CODE"}""")
+            assertEquals(List(responses.size) { expected }, requests.toList())
+            return results
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun pairingPostsOnlyCodeOnceAndBoundsChunkedResponse() {
+        val atLimit = EXCHANGED.padEnd(64 * 1024)
+        assertEquals(TOKEN, localExchange(200, atLimit).getOrThrow())
+        assertTrue(localExchange(200, "$atLimit ").isFailure)
+    }
+
+    @Test
+    fun pairingSucceedsOnceThenRejectsAnExplicitRepeatOnTheSamePc() {
+        val (first, repeated) = localExchanges(200 to EXCHANGED, 401 to CODE)
+        assertEquals(TOKEN, first.getOrThrow())
+        assertEquals(
+            "一次性配对码无效、已使用或已过期，请在电脑端刷新二维码后重试",
+            repeated.exceptionOrNull()?.message,
+        )
+    }
+
+    @Test
+    fun pairingRejectsRedirectsAndErrorsWithoutExposingBodies() {
+        assertEquals("尝试过于频繁，请稍后再试", localExchange(429, TOKEN).exceptionOrNull()?.message)
+        for (status in listOf(201, 307, 503)) {
+            val failure = checkNotNull(localExchange(status, EXCHANGED).exceptionOrNull())
+            assertFalse(failure.stackTraceToString().contains(TOKEN))
+        }
+    }
+
+    @Test
+    fun pairingRequiresBooleanSuccessAndValidStringToken() {
+        for (body in listOf(
+            """{"ok":"true","token":"$TOKEN"}""",
+            """{"ok":false,"token":"$TOKEN"}""",
+            """{"ok":true}""",
+            """{"ok":true,"token":123}""",
+            """{"ok":true,"token":"$TOKEN "}""",
+            """{"ok":true,"token":"$TOKEN""",
+            "$EXCHANGED$CODE",
+        )) {
+            val failure = checkNotNull(localExchange(200, body).exceptionOrNull())
+            assertFalse(failure.stackTraceToString().contains(CODE))
+            assertFalse(failure.stackTraceToString().contains(TOKEN))
+        }
+    }
+
+    @Test
+    fun pairingNeverBorrowsAnExistingLanGrantOrConnectsWithInvalidInput() {
+        val attempts = mutableListOf<URL>()
+        val api = ManaApiClient(
+            openConnection = { url -> StubConnection(url, 200, EXCHANGED).also { attempts.add(url) } },
+            lanAllowed = { true },
+            openLan = { url, _ -> StubConnection(url, 200, EXCHANGED).also { attempts.add(url) } },
+        )
+        val lan = "http://192.168.0.5"
+        assertTrue(api.exchangePairingCode(lan, CODE).isFailure)
+        assertTrue(api.exchangePairingCode("http://relay.invalid", CODE).isFailure)
+        assertTrue(api.exchangePairingCode("https://lan.invalid", "short").isFailure)
+        assertTrue(attempts.isEmpty())
+        val token = api.exchangePairingCode(lan, CODE) {
+            attempts.add(it)
+            StubConnection(it, 200, EXCHANGED)
+        }.getOrThrow()
+        assertEquals(TOKEN, token)
+        assertEquals("$lan/api/v1/pairing/exchange", attempts.single().toString())
+    }
+
+    @Test
+    fun pairingTimeoutNeverReplaysTheCodeOrLeaksTransportErrors() {
+        val attempts = mutableListOf<StubConnection>()
+        val api = ManaApiClient(openConnection = { url ->
+            object : StubConnection(url, 200) {
+                override fun getResponseCode(): Int = throw SocketTimeoutException(CODE)
+            }.also { attempts.add(it) }
+        })
+        val failure = checkNotNull(api.exchangePairingCode("https://lan.invalid", CODE).exceptionOrNull())
+        assertEquals("无法连接电脑局域网以兑换一次性配对码，请确保手机与电脑在同一局域网且电脑端正在运行", failure.message)
+        assertFalse(failure.stackTraceToString().contains(CODE))
+        assertTrue(attempts.single().sent.size() > 0)
     }
 
     @Test

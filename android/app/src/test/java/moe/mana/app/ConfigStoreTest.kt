@@ -11,6 +11,7 @@ import moe.mana.app.model.ManaJson
 import moe.mana.app.model.ManualCalibrationRequest
 import moe.mana.app.ui.ConnectionDraft
 import moe.mana.app.ui.ManaUiState
+import moe.mana.app.ui.PairingDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -43,6 +44,35 @@ class ConfigStoreTest {
         assertEquals(saved.copy(liquidGlassEnabled = false), changed)
         assertEquals(draft, state.copy(config = changed).draft)
         assertFalse(draft.toString().contains("draft"))
+    }
+
+    @Test
+    fun onlySuccessfulCurrentExchangesCanReplaceTheStoredBindingAndCache() {
+        val saved = store.saveConfig(pc.copy(ntfyTopicUrl = "https://ntfy.invalid/topic"))
+        val raw = ManaContractTest.SNAPSHOT
+        store.recordSync(saved.pairingRevision, SyncOutcome(ManaJson.parseSnapshot(raw), raw, sourceLabel = "远程服务"))
+        val pairing = Pairing.parse("manamoe://pair?v=2&lan=http://127.0.0.1&code=one-time-test-code")
+        val pending = PairingDialog.Review(pairing, exchanging = true)
+        val success = Result.success("new-token")
+        val failure = Result.failure<String>(IllegalStateException("兑换失败"))
+        for (result in listOf(
+            pending.exchangedConfig(saved, failure, bindingCurrent = true, networkCurrent = true),
+            pending.exchangedConfig(saved, success, bindingCurrent = false, networkCurrent = true),
+            pending.exchangedConfig(saved, success, bindingCurrent = true, networkCurrent = false),
+        )) {
+            result.onSuccess { store.saveConfig(it, rebind = true) }
+            assertTrue(result.isFailure)
+            assertEquals(saved, store.loadConfig())
+            assertEquals(10L, store.loadCachedSnapshot()!!.generatedAt)
+        }
+        val next = pending.exchangedConfig(saved, success, bindingCurrent = true, networkCurrent = true).getOrThrow()
+        val bound = store.saveConfig(next, rebind = true)
+        assertEquals(saved.pairingRevision + 1L, bound.pairingRevision)
+        assertEquals("new-token", bound.bearerToken)
+        assertEquals(pairing.lan, bound.lanBaseUrl)
+        assertEquals("", bound.primaryBaseUrl)
+        assertEquals(saved.ntfyTopicUrl, bound.ntfyTopicUrl)
+        assertNull(store.loadCachedSnapshot())
     }
 
     @Test

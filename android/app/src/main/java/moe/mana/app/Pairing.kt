@@ -10,11 +10,17 @@ data class Pairing(
     val remote: String,
     val token: String,
     val name: String,
+    val version: Int = 1,
+    val code: String = "",
+    val expiresAt: Long = 0L,
 ) {
-    override fun toString() = "Pairing(lan=$lan, remote=$remote, token=••••, name=$name)"
+    val isOneTimeCode: Boolean get() = version == 2 && code.isNotEmpty()
+
+    override fun toString() =
+        "Pairing(lan=$lan, remote=$remote, token=••••, name=$name, version=$version, code=••••, expiresAt=$expiresAt)"
 
     companion object {
-        private val fields = setOf("v", "lan", "remote", "token", "name")
+        private val fields = setOf("v", "lan", "remote", "token", "name", "code", "exp")
 
         fun parse(raw: String): Pairing {
             val link = requireNotNull(uri(raw)) { "配对链接格式不正确" }
@@ -33,16 +39,34 @@ data class Pairing(
                 }
                 params[key] = value
             }
-            require(params["v"] == "1") { "不支持此配对链接版本" }
-            val token = params["token"].orEmpty()
-            validateToken(token)
             val lan = params["lan"].orEmpty()
             val remote = params["remote"].orEmpty()
             validateBaseUrl(lan, "局域网地址", lan = true)
             if (remote.isNotEmpty()) validateBaseUrl(remote, "远程地址")
             val name = params["name"].orEmpty().trim()
             require(name.codePointCount(0, name.length) <= 64) { "电脑名称不能超过 64 个字符" }
-            return Pairing(lan, remote, token, name)
+            return when (params["v"]) {
+                "1" -> {
+                    require("code" !in params && "exp" !in params) { "旧版配对链接不能包含配对码或过期时间" }
+                    val token = params["token"].orEmpty()
+                    validateToken(token)
+                    Pairing(lan, remote, token, name)
+                }
+                "2" -> {
+                    require("token" !in params) { "一次性配对链接不能包含令牌" }
+                    val code = params["code"].orEmpty()
+                    validateCode(code)
+                    val expiresAt = params["exp"]?.let { value ->
+                        val seconds = value.toLongOrNull()
+                        require(seconds != null && seconds > 0L && value.all { it in '0'..'9' }) {
+                            "配对码过期时间无效"
+                        }
+                        seconds
+                    } ?: 0L
+                    Pairing(lan, remote, "", name, version = 2, code = code, expiresAt = expiresAt)
+                }
+                else -> throw IllegalArgumentException("不支持此配对链接版本")
+            }
         }
 
         fun validateConfig(config: LocalAppConfig) {
@@ -55,10 +79,22 @@ data class Pairing(
 
         private fun unsafeChar(c: Char) = c.isISOControl() || c == '\uFFFD' || c.category == CharCategory.FORMAT
 
-        private fun validateToken(token: String) {
+        internal fun validateToken(token: String) {
             require(token.length in 1..512 && token.none { it.isWhitespace() || unsafeChar(it) }) {
                 "配对令牌不能为空、包含空白或非法字符，或超过 512 个字符"
             }
+        }
+
+        internal fun validateCode(code: String) {
+            require(code.codePointCount(0, code.length) in 16..512 && code.codePoints().noneMatch(::unsafeCodeChar)) {
+                "一次性配对码长度应为 16 至 512 个字符，且不能包含空白或非法字符"
+            }
+        }
+
+        private fun unsafeCodeChar(point: Int): Boolean {
+            if (Character.isSupplementaryCodePoint(point)) return Character.getType(point) == Character.FORMAT.toInt()
+            val c = point.toChar()
+            return c.isSurrogate() || c.isWhitespace() || unsafeChar(c)
         }
 
         private fun validateBaseUrl(value: String, label: String, lan: Boolean = false) {
@@ -104,7 +140,7 @@ data class Pairing(
         private fun uri(value: String): URI? = try {
             URI(value)
         } catch (_: URISyntaxException) {
-            // URI exceptions include the original input, which can contain the bearer token.
+            // URI exceptions include the original input, which can contain the bearer token or pairing code.
             null
         }
     }

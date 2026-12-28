@@ -1,6 +1,7 @@
 package moe.mana.app
 
 import moe.mana.app.model.LocalAppConfig
+import moe.mana.app.ui.PairingDialog
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -10,6 +11,9 @@ import org.junit.Test
 class PairingTest {
     private val base = "manamoe://pair?v=1&lan=http%3A%2F%2F192.168.0.5%3A18745"
     private val valid = "$base&token=secret"
+    private val v2Base = base.replace("v=1", "v=2")
+    private val code = "pairing-secret-1"
+    private val v2 = "$v2Base&code=$code"
 
     private fun reject(link: String) {
         val error = assertThrows(IllegalArgumentException::class.java) { Pairing.parse(link) }
@@ -34,6 +38,92 @@ class PairingTest {
         val expected = Pairing("http://192.168.0.5:18745", "", "secret", "")
         assertEquals(expected, Pairing.parse(valid))
         assertEquals(expected, Pairing.parse("$valid&remote=&name="))
+        assertFalse(expected.isOneTimeCode)
+    }
+
+    @Test
+    fun decodesOneTimeCodeOnceAndRedactsBothCredentials() {
+        val parsed = Pairing.parse(
+            "$v2%2B%3D%26%252B&remote=https%3A%2F%2F127.0.0.1%2Fapi&exp=1795590000&name=+%E5%AE%B6+PC%20",
+        )
+        assertTrue(parsed.isOneTimeCode)
+        assertEquals(2, parsed.version)
+        assertEquals("http://192.168.0.5:18745", parsed.lan)
+        assertEquals("https://127.0.0.1/api", parsed.remote)
+        assertEquals("", parsed.token)
+        assertEquals("$code+=&%2B", parsed.code)
+        assertEquals(1795590000L, parsed.expiresAt)
+        assertEquals("家 PC", parsed.name)
+        val diagnostic = parsed.copy(token = "bearer-value").toString()
+        assertFalse(diagnostic.contains(code))
+        assertFalse(diagnostic.contains("bearer-value"))
+    }
+
+    @Test
+    fun allowsOptionalFieldsAndChecksOneTimeCodeLinkAddressesAndName() {
+        val expected = Pairing("http://192.168.0.5:18745", "", "", "", version = 2, code = code)
+        assertEquals(expected, Pairing.parse(v2))
+        assertEquals(expected, Pairing.parse("$v2&name=&remote="))
+        assertEquals(0L, expected.expiresAt)
+        assertFalse(expected.copy(code = "").isOneTimeCode)
+        reject("manamoe://pair?v=2&code=$code")
+        reject(v2.replace("18745", "65536"))
+        reject("$v2&remote=http://192.168.0.5")
+        reject("$v2&name=${"家".repeat(65)}")
+    }
+
+    @Test
+    fun rejectsMixedVersionsAndDuplicateOrUnknownParameters() {
+        listOf("code=", "code=$code", "exp=", "exp=1").forEach { reject("$valid&$it") }
+        listOf("token=", "token=secret", "code=$code", "exp=1&exp=2", "v=2", "other=value").forEach {
+            reject("$v2&$it")
+        }
+        reject(v2.replace("v=2", "v=3"))
+        reject(v2.replace("v=2", "v=02"))
+    }
+
+    @Test
+    fun enforcesOneTimeCodeLengthAndCharacterRules() {
+        reject(v2Base)
+        reject("$v2Base&code=")
+        reject("$v2Base&code=${code.dropLast(1)}")
+        val longest = "a".repeat(512)
+        assertEquals(longest, Pairing.parse("$v2Base&code=$longest").code)
+        reject("$v2Base&code=${longest}a")
+        val symbol = "\uD83D\uDE00"
+        reject("$v2Base&code=${symbol.repeat(15)}")
+        assertEquals(symbol.repeat(512), Pairing.parse("$v2Base&code=${symbol.repeat(512)}").code)
+        listOf("+", "%20", "%C2%A0", "%00", "%0D", "%E2%80%8B", "%EF%BF%BD", "%FF", "%ZZ").forEach {
+            reject("$v2$it")
+        }
+        listOf(" ", "\n", "\u200B", "\uFFFD", "\uDB40\uDC01", "\uD800").forEach {
+            val error = assertThrows(IllegalArgumentException::class.java) { Pairing.validateCode(code + it) }
+            assertFalse(error.message.orEmpty().contains(code))
+        }
+    }
+
+    @Test
+    fun acceptsOnlyPositiveUnixSecondsWithinLongRange() {
+        assertEquals(1L, Pairing.parse("$v2&exp=1").expiresAt)
+        assertEquals(1L, Pairing.parse("$v2&exp=01").expiresAt)
+        assertEquals(Long.MAX_VALUE, Pairing.parse("$v2&exp=${Long.MAX_VALUE}").expiresAt)
+        listOf("", "0", "-1", "%2B1", "1.0", "1e3", "1%20", "１", "9223372036854775808").forEach {
+            reject("$v2&exp=$it")
+        }
+    }
+
+    @Test
+    fun reviewAllowsThirtySecondsOfClockSkewAndKeepsRelayPairingOffCleartext() {
+        val now = 1_795_590_000L
+        val review = PairingDialog.Review(Pairing.parse("$v2&exp=$now"))
+        assertFalse(review.isExpired(now + 30L))
+        assertTrue(review.isExpired(now + 31L))
+        assertFalse(PairingDialog.Review(Pairing.parse(v2)).isExpired(now))
+        assertFalse(PairingDialog.Review(Pairing.parse("$v2&exp=${Long.MAX_VALUE}")).isExpired(now))
+        val relay = PairingDialog.Review(Pairing.parse("$v2&remote=https://relay.invalid"))
+        val config = LocalAppConfig()
+        assertTrue(review.applyTo(config, "new-token").allowCleartextLan)
+        assertFalse(relay.applyTo(config, "new-token").allowCleartextLan)
     }
 
     @Test
