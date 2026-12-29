@@ -3,6 +3,8 @@ package moe.mana.app.model
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
+import java.net.URI
+import java.net.URISyntaxException
 import java.util.UUID
 
 enum class NtfyMode(val wireValue: String, val labelZh: String, val descZh: String) {
@@ -115,6 +117,59 @@ data class RadarSourceState(
     val status: String,
     val lastSuccessAt: Long?,
     val lastError: String?,
+    val displayName: String = name,
+    val provider: String = "codex",
+    val tier: String = "community",
+    val operatorGroup: String = "",
+    val domain: String = "",
+    val stale: Boolean = false,
+    val itemCount: Int = 0,
+)
+
+data class RadarServiceStatus(
+    val provider: String = "codex",
+    val status: String = "unknown",
+    val label: String = "",
+    val source: String = "",
+    val scope: String = "",
+    val activeIncidents: Int = 0,
+    val observedAt: Long? = null,
+)
+
+data class RadarTrackItem(
+    val id: String = "",
+    val provider: String = "codex",
+    val track: String = "",
+    val state: String = "unknown",
+    val headline: String = "",
+    val detail: String = "",
+    val verification: String = "unverified",
+    val independentEvidenceCount: Int = 0,
+    val reportedBy: List<String> = emptyList(),
+    val url: String = "",
+    val updatedAt: String = "",
+)
+
+data class RadarIncidentItem(
+    val id: String = "",
+    val provider: String = "codex",
+    val product: String = provider,
+    val title: String = "",
+    val status: String = "unknown",
+    val impact: String = "",
+    val summary: String = "",
+    val source: String = "",
+    val sourceName: String = "",
+    val verification: String = "unverified",
+    val startedAt: String = "",
+    val updatedAt: String = "",
+    val resolvedAt: String? = null,
+    val startedAtEpoch: Long? = null,
+    val active: Boolean = false,
+    val url: String = "",
+    val kind: String = "incident",
+    val updatedAtEpoch: Long? = null,
+    val reportedBy: List<String> = emptyList(),
 )
 
 data class RadarLedgerItem(
@@ -123,6 +178,24 @@ data class RadarLedgerItem(
     val detail: String,
     val url: String,
     val importance: String = "high",
+    val id: String = "",
+    val provider: String = "codex",
+    val product: String = provider,
+    val kind: String = "",
+    val phase: String = "",
+    val verification: String = "community",
+    val source: String = "",
+    val sourceName: String = "",
+    val reportedBy: List<String> = emptyList(),
+    val independentEvidenceCount: Int = 0,
+    val primaryVerified: Boolean = false,
+    val evidenceUrls: List<String> = emptyList(),
+    val publishedAt: String = "",
+    val publishedAtEpoch: Long? = null,
+    val ledgerEvent: String = "",
+    val ledgerKind: String = "",
+    val dateBasis: String = "",
+    val confirmation: String = "",
 ) {
     val isHighImportance: Boolean get() = importance.equals("high", ignoreCase = true)
 }
@@ -133,6 +206,19 @@ data class RadarNewsItem(
     val summary: String,
     val url: String,
     val importance: String = "normal",
+    val id: String = "",
+    val provider: String = "codex",
+    val product: String = provider,
+    val kind: String = "news",
+    val phase: String = "",
+    val verification: String = "community",
+    val source: String = "",
+    val sourceName: String = "",
+    val reportedBy: List<String> = emptyList(),
+    val independentEvidenceCount: Int = 0,
+    val primaryVerified: Boolean = false,
+    val publishedAtEpoch: Long? = null,
+    val evidenceUrls: List<String> = emptyList(),
 ) {
     val isHighImportance: Boolean get() = importance.equals("high", ignoreCase = true)
 }
@@ -141,12 +227,23 @@ data class RadarRatingItem(
     val model: String,
     val score: Double,
     val sampleCount: Int,
+    val provider: String = "codex",
+    val source: String = "",
+    val sourceName: String = "",
+    val scale: Double = 10.0,
+    val metric: String = "community_rating",
 )
 
 data class RadarSpeedItem(
     val model: String,
     val tokensPerSecond: Double,
     val window: String,
+    val provider: String = "codex",
+    val source: String = "",
+    val sourceName: String = "",
+    val samples: Int = 0,
+    val devices: Int = 0,
+    val lowSample: Boolean = false,
 )
 
 data class RadarSnapshot(
@@ -157,7 +254,23 @@ data class RadarSnapshot(
     val news: List<RadarNewsItem> = emptyList(),
     val ratings: List<RadarRatingItem> = emptyList(),
     val speed: List<RadarSpeedItem> = emptyList(),
+    val serviceStatus: List<RadarServiceStatus> = emptyList(),
+    val tracks: List<RadarTrackItem> = emptyList(),
+    val incidents: List<RadarIncidentItem> = emptyList(),
 )
+
+fun isSafeHttpsUrl(raw: String): Boolean {
+    if (raw.length !in 1..2048 || raw.toByteArray().size > 2048) return false
+    // Validate strictly before handing a link to Android's more permissive Uri.parse.
+    val uri = try {
+        URI(raw)
+    } catch (_: URISyntaxException) {
+        return false
+    }
+    return uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
+        uri.rawUserInfo == null && (uri.port == -1 || uri.port in 1..65535) &&
+        uri.rawQuery == null && uri.rawFragment == null
+}
 
 data class ManaEvent(
     val eventId: String,
@@ -401,96 +514,7 @@ object ManaJson {
             ),
         )
 
-        val radarObj = root.optJSONObject("radar") ?: JSONObject()
-        val sourcesObj = radarObj.optJSONObject("sources") ?: JSONObject()
-        val sources = buildList {
-            val keys = sourcesObj.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val s = sourcesObj.optJSONObject(key) ?: continue
-                add(
-                    RadarSourceState(
-                        name = key,
-                        status = s.optString("status", "unknown"),
-                        lastSuccessAt = s.optLongOrNull("last_success_at"),
-                        lastError = s.optStringOrNull("last_error"),
-                    )
-                )
-            }
-        }
-        val ledgerArr = radarObj.optJSONArray("reset_ledger") ?: JSONArray()
-        val ledger = buildList {
-            for (i in 0 until ledgerArr.length()) {
-                val item = ledgerArr.optJSONObject(i) ?: continue
-                add(
-                    RadarLedgerItem(
-                        title = item.optString("title", ""),
-                        date = item.optString("date", ""),
-                        detail = item.optString("detail", ""),
-                        url = item.optString("url", ""),
-                        importance = item.optString("importance", "high").ifBlank { "high" },
-                    )
-                )
-            }
-        }
-        val newsArr = radarObj.optJSONArray("news") ?: JSONArray()
-        val news = buildList {
-            for (i in 0 until newsArr.length()) {
-                val item = newsArr.optJSONObject(i) ?: continue
-                val title = item.optString("title", "")
-                val summary = item.optString("summary", "")
-                val rawImportance = item.optString("importance", "")
-                val importance = if (rawImportance == "high" || rawImportance == "normal") {
-                    rawImportance
-                } else {
-                    classifyRadarNewsImportance(title, summary)
-                }
-                add(
-                    RadarNewsItem(
-                        title = title,
-                        publishedAt = item.optString("published_at", ""),
-                        summary = summary,
-                        url = item.optString("url", ""),
-                        importance = importance,
-                    )
-                )
-            }
-        }
-        val ratingsArr = radarObj.optJSONArray("ratings") ?: JSONArray()
-        val ratings = buildList {
-            for (i in 0 until ratingsArr.length()) {
-                val item = ratingsArr.optJSONObject(i) ?: continue
-                add(
-                    RadarRatingItem(
-                        model = item.optString("model", ""),
-                        score = item.optDoubleOrNull("score") ?: 0.0,
-                        sampleCount = item.optInt("sample_count", 0),
-                    )
-                )
-            }
-        }
-        val speedArr = radarObj.optJSONArray("speed") ?: JSONArray()
-        val speed = buildList {
-            for (i in 0 until speedArr.length()) {
-                val item = speedArr.optJSONObject(i) ?: continue
-                add(
-                    RadarSpeedItem(
-                        model = item.optString("model", ""),
-                        tokensPerSecond = item.optDoubleOrNull("tokens_per_second") ?: 0.0,
-                        window = item.optString("window", "5m"),
-                    )
-                )
-            }
-        }
-        val radar = RadarSnapshot(
-            status = radarObj.optString("status", "unavailable"),
-            updatedAt = radarObj.optLongOrNull("updated_at"),
-            sources = sources,
-            resetLedger = ledger,
-            news = news,
-            ratings = ratings,
-            speed = speed,
-        )
+        val radar = parseRadar(root.optJSONObject("radar") ?: JSONObject())
 
         val eventsArr = root.optJSONArray("recent_events") ?: JSONArray()
         val events = parseEventsArray(eventsArr)
@@ -506,6 +530,187 @@ object ManaJson {
             isDemo = false,
         )
     }
+
+    private fun JSONObject.text(key: String, fallback: String = ""): String =
+        (opt(key) as? String)?.takeIf { it.isNotBlank() } ?: fallback
+
+    private fun JSONObject.count(key: String): Int =
+        optLongOrNull(key)?.coerceIn(0L, Int.MAX_VALUE.toLong())?.toInt() ?: 0
+
+    private fun JSONObject.strings(key: String): List<String> {
+        val array = optJSONArray(key) ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i ->
+            (array.opt(i) as? String)?.trim()?.takeIf { it.isNotEmpty() }
+        }.distinct()
+    }
+
+    private inline fun <T> JSONObject.mapItems(key: String, transform: (JSONObject) -> T): List<T> {
+        val array = optJSONArray(key) ?: return emptyList()
+        return (0 until array.length()).mapNotNull { i -> array.optJSONObject(i)?.let(transform) }
+    }
+
+    private inline fun <T> JSONObject.mapEntries(key: String, transform: (String, JSONObject) -> T): List<T> {
+        val entries = optJSONObject(key) ?: return emptyList()
+        return buildList {
+            for (id in entries.keys()) {
+                val value = entries.optJSONObject(id) ?: continue
+                add(transform(id, value))
+            }
+        }
+    }
+
+    private fun JSONObject.radarSources(key: String) = mapEntries(key) { id, item ->
+        RadarSourceState(
+            name = id,
+            status = item.text("status", "unknown"),
+            lastSuccessAt = item.optLongOrNull("last_success_at"),
+            lastError = item.optStringOrNull("last_error"),
+            displayName = item.text("name", id),
+            provider = item.text("provider", "codex"),
+            tier = item.text("tier", "community"),
+            operatorGroup = item.text("operator_group"),
+            domain = item.text("domain"),
+            stale = item.optBoolean("stale", false),
+            itemCount = item.count("item_count"),
+        )
+    }
+
+    private fun parseRadar(radar: JSONObject) = RadarSnapshot(
+        status = radar.text("status", "unavailable"),
+        updatedAt = radar.optLongOrNull("updated_at")?.takeIf { it > 0L },
+        sources = radar.radarSources("source_meta").ifEmpty { radar.radarSources("sources") },
+        serviceStatus = radar.mapEntries("service_status") { provider, item ->
+            RadarServiceStatus(
+                provider = provider,
+                status = item.text("status", "unknown"),
+                label = item.text("label"),
+                source = item.text("source"),
+                scope = item.text("scope"),
+                activeIncidents = item.count("active_incidents"),
+                observedAt = item.optLongOrNull("observed_at"),
+            )
+        },
+        tracks = radar.mapItems("tracks") { item ->
+            RadarTrackItem(
+                id = item.text("id"),
+                provider = item.text("provider", "codex"),
+                track = item.text("track"),
+                state = item.text("state", "unknown"),
+                headline = item.text("headline"),
+                detail = item.text("detail"),
+                verification = item.text("verification", "unverified"),
+                independentEvidenceCount = item.count("independent_evidence_count"),
+                reportedBy = item.strings("reported_by"),
+                url = item.text("url"),
+                updatedAt = item.text("updated_at"),
+            )
+        },
+        incidents = radar.mapItems("incidents") { item ->
+            val provider = item.text("provider", "codex")
+            RadarIncidentItem(
+                id = item.text("id"),
+                provider = provider,
+                product = item.text("product", provider),
+                title = item.text("title"),
+                status = item.text("status", "unknown"),
+                impact = item.text("impact"),
+                summary = item.text("summary"),
+                source = item.text("source"),
+                sourceName = item.text("source_name"),
+                verification = item.text("verification", "unverified"),
+                startedAt = item.text("started_at"),
+                updatedAt = item.text("updated_at"),
+                resolvedAt = item.text("resolved_at").ifBlank { null },
+                startedAtEpoch = item.optLongOrNull("started_at_epoch"),
+                active = item.optBoolean("active", false),
+                url = item.text("url"),
+                kind = item.text("kind", "incident"),
+                updatedAtEpoch = item.optLongOrNull("updated_at_epoch"),
+                reportedBy = item.strings("reported_by"),
+            )
+        },
+        resetLedger = radar.mapItems("reset_ledger") { item ->
+            val provider = item.text("provider", "codex")
+            RadarLedgerItem(
+                title = item.text("title"),
+                date = item.text("date"),
+                detail = item.text("detail"),
+                url = item.text("url"),
+                importance = item.text("importance", "high"),
+                id = item.text("id"),
+                provider = provider,
+                product = item.text("product", provider),
+                kind = item.text("kind"),
+                phase = item.text("phase"),
+                verification = item.text("verification", "community"),
+                source = item.text("source"),
+                sourceName = item.text("source_name"),
+                reportedBy = item.strings("reported_by"),
+                independentEvidenceCount = item.count("independent_evidence_count"),
+                primaryVerified = item.optBoolean("primary_verified", false),
+                evidenceUrls = item.strings("evidence_urls").filter(::isSafeHttpsUrl),
+                publishedAt = item.text("published_at"),
+                publishedAtEpoch = item.optLongOrNull("published_at_epoch"),
+                ledgerEvent = item.text("ledger_event"),
+                ledgerKind = item.text("ledger_kind"),
+                dateBasis = item.text("date_basis"),
+                confirmation = item.text("confirmation"),
+            )
+        },
+        news = radar.mapItems("news") { item ->
+            val title = item.text("title")
+            val summary = item.text("summary")
+            val provider = item.text("provider", "codex")
+            RadarNewsItem(
+                title = title,
+                publishedAt = item.text("published_at"),
+                summary = summary,
+                url = item.text("url"),
+                importance = when (val value = item.text("importance")) {
+                    "high", "normal" -> value
+                    else -> classifyRadarNewsImportance(title, summary)
+                },
+                id = item.text("id"),
+                provider = provider,
+                product = item.text("product", provider),
+                kind = item.text("kind", "news"),
+                phase = item.text("phase"),
+                verification = item.text("verification", "community"),
+                source = item.text("source"),
+                sourceName = item.text("source_name"),
+                reportedBy = item.strings("reported_by"),
+                independentEvidenceCount = item.count("independent_evidence_count"),
+                primaryVerified = item.optBoolean("primary_verified", false),
+                publishedAtEpoch = item.optLongOrNull("published_at_epoch"),
+                evidenceUrls = item.strings("evidence_urls").filter(::isSafeHttpsUrl),
+            )
+        },
+        ratings = radar.mapItems("ratings") { item ->
+            RadarRatingItem(
+                model = item.text("model"),
+                score = item.optDoubleOrNull("score")?.coerceAtLeast(0.0) ?: 0.0,
+                sampleCount = item.count("sample_count"),
+                provider = item.text("provider", "codex"),
+                source = item.text("source"),
+                sourceName = item.text("source_name"),
+                scale = item.optDoubleOrNull("scale")?.takeIf { it > 0.0 } ?: 10.0,
+                metric = item.text("metric", "community_rating"),
+            )
+        },
+        speed = radar.mapItems("speed") { item ->
+            RadarSpeedItem(
+                model = item.text("model"),
+                tokensPerSecond = item.optDoubleOrNull("tokens_per_second")?.coerceAtLeast(0.0) ?: 0.0,
+                window = item.text("window", "5m"),
+                provider = item.text("provider", "codex"),
+                source = item.text("source"),
+                sourceName = item.text("source_name"),
+                samples = item.count("samples"),
+                devices = item.count("devices"),
+                lowSample = item.optBoolean("low_sample", false),
+            )
+        },
+    )
 
     fun parseEventsArray(arr: JSONArray): List<ManaEvent> = buildList {
         for (i in 0 until arr.length()) {
@@ -525,6 +730,8 @@ object ManaJson {
         }
     }
 
+    private val radarSequence = Regex("[0-9a-f]{64}")
+
     fun parseNtfyNdjson(raw: String): List<ManaEvent> = buildList {
         raw.lineSequence()
             .map { it.trim() }
@@ -536,16 +743,32 @@ object ManaJson {
                     val title = obj.optString("title", "ntfy 推送")
                     val message = obj.optString("message", "")
                     val time = obj.optLongOrNull("time") ?: (System.currentTimeMillis() / 1000L)
+                    val companionRadar = title == "Mana Moe Radar"
+                    val sequence = obj.text("sequence_id").takeIf { companionRadar && radarSequence.matches(it) }
                     val eventId = normalizedEventId(obj.opt("event_id") as? String)
+                        ?: sequence?.let { "evt_radar_$it" }
                         ?: normalizedEventId(obj.opt("id") as? String)?.let { "ntfy:$it" }
                         ?: "ntfy:$time:${UUID.nameUUIDFromBytes("${title.length}:$title$message".toByteArray())}"
                     val priority = obj.optInt("priority", 3)
+                    // ntfy can strip non-ASCII title characters and put the full title on line one.
+                    val firstLine = message.substringBefore('\n').trim()
+                    val hasOriginalTitle = companionRadar && firstLine.startsWith("Radar · ") && '\n' in message
+                    val radarTitle = "$title $firstLine"
                     val provider = when {
+                        title.contains("Radar", ignoreCase = true) || title.contains("雷达") ||
+                            message.contains("雷达") || firstLine.contains("Radar", ignoreCase = true) ||
+                            radarTitle.contains("Codex 站方重置台账") || radarTitle.contains("Codex 重要情报") ||
+                            obj.strings("tags").any { it.equals("radar", true) || it.equals("mana_radar", true) || it == "雷达" } -> "radar"
                         title.contains("Gemini", ignoreCase = true) || title.contains("Antigravity", ignoreCase = true) -> "antigravity"
-                        title.contains("Radar", ignoreCase = true) || title.contains("雷达") -> "radar"
                         else -> "codex"
                     }
                     val kind = when {
+                        provider == "radar" -> when {
+                            radarTitle.contains("重要雷达 (") || radarTitle.contains("摘要") ||
+                                (radarTitle.contains("重要情报（") && radarTitle.contains(" 条）")) -> "radar_digest"
+                            radarTitle.replace("重置雷达", "").contains("重置") || radarTitle.contains("发卡") -> "reset_ledger"
+                            else -> "news"
+                        }
                         title.contains("重置券") || title.contains("到期") -> "credit"
                         title.contains("已重置") -> "reset"
                         title.contains("重置时间") -> "time"
@@ -558,8 +781,8 @@ object ManaJson {
                             provider = provider,
                             kind = kind,
                             priority = priority,
-                            title = title,
-                            message = message,
+                            title = if (hasOriginalTitle) firstLine else title,
+                            message = if (hasOriginalTitle) message.substringAfter('\n') else message,
                             createdAt = time,
                             deliveredNtfy = true,
                         )
@@ -790,25 +1013,63 @@ object DemoSnapshotFactory {
             status = "ok",
             updatedAt = nowEpoch - 180,
             sources = listOf(
-                RadarSourceState("home", "ok", nowEpoch - 180, null),
-                RadarSourceState("ratings", "ok", nowEpoch - 180, null),
-                RadarSourceState("speed", "ok", nowEpoch - 120, null),
+                RadarSourceState("home", "ok", nowEpoch - 180, null, "Codex Radar", itemCount = 7),
+                RadarSourceState("codex_reset", "ok", nowEpoch - 180, null, "Codex Reset", itemCount = 3),
+                RadarSourceState("geminiradar_ledger", "ok", nowEpoch - 180, null, "Gemini Radar", "antigravity", itemCount = 2),
+                RadarSourceState("openai_summary", "ok", nowEpoch - 180, null, "OpenAI 状态概览", tier = "official"),
+                RadarSourceState("google_cloud_incidents", "ok", nowEpoch - 180, null, "Google Cloud 状态", "antigravity", "official"),
+                RadarSourceState("speed", "ok", nowEpoch - 180, null, "Agent Speed", "both"),
+                RadarSourceState("tokrate_speed", "ok", nowEpoch - 180, null, "Tokrate", "both"),
+                RadarSourceState("ratings", "ok", nowEpoch - 180, null, "Codex Radar 评分"),
+                RadarSourceState("geminiradar_iq", "ok", nowEpoch - 180, null, "Gemini Radar 基准", "antigravity"),
+            ),
+            serviceStatus = listOf(
+                RadarServiceStatus("codex", "operational", "Codex 服务正常", "openai_summary", "Codex API / CLI", 0, nowEpoch - 180),
+                RadarServiceStatus("antigravity", "operational", "企业版服务正常", "google_cloud_incidents", "Gemini Code Assist", 0, nowEpoch - 180),
+            ),
+            tracks = listOf(
+                RadarTrackItem(
+                    id = "codex:hard_reset", track = "hard_reset", state = "completed",
+                    headline = "Codex 额度已重置", verification = "corroborated", independentEvidenceCount = 2,
+                    reportedBy = listOf("home", "codex_reset"), updatedAt = "今天 08:12",
+                ),
+                RadarTrackItem(
+                    id = "antigravity:banked_reset", provider = "antigravity", track = "banked_reset",
+                    state = "scheduled", headline = "Gemini 重置卡发放预告", verification = "unverified",
+                    reportedBy = listOf("geminiradar_ledger"), updatedAt = "今天 09:20",
+                ),
+            ),
+            incidents = listOf(
+                RadarIncidentItem(
+                    id = "demo-incident", provider = "antigravity", product = "antigravity_enterprise",
+                    title = "Gemini Code Assist 请求延迟升高", status = "resolved", impact = "minor",
+                    summary = "受影响的企业版请求已恢复正常。", source = "google_cloud_incidents",
+                    sourceName = "Google Cloud 状态", verification = "official",
+                    startedAt = "昨天 15:10", resolvedAt = "昨天 15:32", url = "https://example.org/status",
+                ),
             ),
             resetLedger = listOf(
                 RadarLedgerItem(
-                    title = "连接 PC 伴侣后自动同步实时站方台账",
-                    date = "示例数据",
-                    detail = "在「设置」填入 PC 伴侣地址与 Bearer Token 即可切换真实数据。",
-                    url = "https://codexradar.com/",
-                )
+                    title = "Codex 本轮额度恢复", date = "今天 08:12",
+                    detail = "两个独立监测站均观察到额度恢复，个人到账情况以蓝条页为准。",
+                    url = "https://example.org/reset", id = "demo-reset", kind = "direct_reset", phase = "confirmed",
+                    verification = "corroborated", reportedBy = listOf("home", "codex_reset"), independentEvidenceCount = 2,
+                ),
+            ),
+            news = listOf(
+                RadarNewsItem(
+                    "Gemini 企业版增加用量提示", "今天 09:30", "接近额度上限时，编辑器会显示剩余用量。",
+                    "https://example.org/news", provider = "antigravity", sourceName = "Gemini Radar", kind = "release",
+                ),
             ),
             ratings = listOf(
-                RadarRatingItem("gpt-6.1-terra", 4.7, 320),
-                RadarRatingItem("gpt-5.6-sol", 4.6, 510),
+                RadarRatingItem("gpt-6-astra-max", 8.8, 32, source = "ratings", sourceName = "Codex Radar 评分"),
+                RadarRatingItem("gemini-4-high", 150.0, 60, "antigravity", "geminiradar_iq", "Gemini Radar 基准", 150.0, "benchmark_iq"),
             ),
             speed = listOf(
-                RadarSpeedItem("gpt-6.1-terra", 112.4, "5m"),
-                RadarSpeedItem("gpt-5.6-sol", 96.8, "5m"),
+                RadarSpeedItem("gpt-6-astra-max", 35.56, "5m", "codex", "speed", "Agent Speed", 2480, 148),
+                RadarSpeedItem("gpt-6-astra-max", 40.4, "24h", "codex", "tokrate_speed", "Tokrate", 1214, 14),
+                RadarSpeedItem("gemini-4-high", 68.5, "5m", "antigravity", "speed", "Agent Speed", 42, 3, true),
             ),
         ),
         recentEvents = listOf(

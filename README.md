@@ -26,7 +26,7 @@
 - 电脑伴侣支持 Windows x64，手机需要 Android 8.0 及以上，使用前请先在电脑上登录对应的官方工具。Codex 额度通过官方 `codex app-server` 读取，Antigravity 额度通过官方 `agy` CLI 的 `statusLine` 钩子同步。
 - 默认监听 `0.0.0.0:18745`，局域网走明文 HTTP + Bearer 令牌，请只在自己信任的局域网里用；外网远程查看建议配 Tailscale、WireGuard，或者部署[自建 HTTPS 中继](server/crates/mana-moe-relay/README.md)。
 - 公开版支持局域网同步、手机本地通知和可选的 ntfy；如果要用 Google FCM 推送，需要用自己的 Firebase 项目自行构建 APK 并配合中继使用。
-- Radar 默认关闭，手动开启后会读取第三方站点 [codexradar.com](https://codexradar.com/) 的公开资讯、模型评分和测速数据，与你的个人额度无关。
+- [重置雷达](docs/FAQ.md#重置雷达怎么看)默认关闭。手动开启后，电脑会汇总 Codex 和 Antigravity / Gemini 的官方服务状态、发布动态，以及多个社区站点的重置记录、模型评分和测速数据。雷达请求不携带个人额度或账号信息。
 
 ## 从源码构建
 

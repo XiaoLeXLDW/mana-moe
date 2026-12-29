@@ -48,9 +48,13 @@ Windows 界面基于 WebView2，运行时请确保 `WebView2Loader.dll` 与 `man
 
 在仓库根目录执行 `./scripts/package-server.ps1`，会在 `dist/` 生成 `ManaMoe-Server-<版本>-windows-x64.zip` 和 `.sha256`。图标通过项目内 `llvm-mingw` 的 `windres` 嵌入；如果换了源图标图，可以用 `python -B scripts/branding/generate_server_icon.py` 重新生成 `.ico`（仅这一步需要 Pillow）。
 
-## Radar（默认关闭）
+## 重置雷达（Radar，默认关闭）
 
-未开启时快照里的 `radar.status` 为 `disabled`。在「通知规则 → 雷达」打开「启用雷达」并保存后，伴侣会按设定间隔（默认 900 秒，最短 300 秒）拉取 [codexradar.com](https://codexradar.com/) 的公开数据。首次拉取首页只做基准记录，之后在 `radar_notifications.enabled` 与 `rules.radar_notifications_enabled` 都开启时才推送重要更新，已读指纹保存在 `radar-seen.json`（最多保留 400 条）。
+在「通知规则 → 重置雷达」打开「启用雷达」并保存，伴侣会从[固定的 HTTPS 来源](../docs/PRIVACY.md#重置雷达会访问哪些站点)读取 Codex 和 Antigravity / Gemini 的官方状态、发布动态与社区数据。轮询间隔默认 900 秒，最短 300 秒。每轮最多并发 4 个请求，整轮时间预算为 35 秒。
+
+每个能产生事件的来源首次拉取成功时单独建立基线，已读指纹保存在数据目录的 `radar-seen.json`，不会补发该来源的历史消息。单个来源失败不影响其他来源更新。合并重置记录时按独立观测交叉核验，多站转载同一原帖只算一份证据。伴侣按需通过 X oEmbed 核验白名单中官方账号的公开原帖，每轮最多核对 6 条。
+
+`radar_notifications.enabled` 和 `rules.radar_notifications_enabled` 都开启时才会推送重要更新。只关「雷达提醒」仍会刷新。关闭「启用雷达」并保存后，`radar.status` 变为 `disabled`，停止雷达对外请求。[快照](../docs/API_CONTRACT.md#重置雷达字段)中 `radar` 对象的序列化大小上限为 512 KiB。
 
 ## 自动化测试
 

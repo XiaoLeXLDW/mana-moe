@@ -10,6 +10,7 @@ import moe.mana.app.model.ManaEvent
 import moe.mana.app.model.ManaJson
 import moe.mana.app.model.ManaSnapshot
 import moe.mana.app.model.ManualCalibrationRequest
+import moe.mana.app.model.normalizedEventId
 import moe.mana.app.notify.ManaNotifier
 import moe.mana.app.widget.ManaWidgetUpdater
 import org.json.JSONArray
@@ -26,6 +27,55 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 import kotlin.math.max
+
+// A running companion may have an expired quota sample while its radar poll is current.
+private val ManaSnapshot.currentRadarAt: Long
+    get() = if (daemon.status == "running" && (radar.status == "ok" || radar.status == "partial_failure")) {
+        radar.updatedAt ?: 0L
+    } else 0L
+
+private fun ManaSnapshot.hasRadarState(raw: String): Boolean = currentRadarAt > 0L ||
+    (daemon.status == "running" && radar.updatedAt == null &&
+        radar.status in setOf("disabled", "unavailable", "partial_failure") &&
+        JSONObject(raw).optJSONObject("radar")?.opt("status") == radar.status)
+
+// updated_at tracks the last successful poll. It can be absent or unchanged
+// when the companion reports a new state, even if its quotas are stale.
+private fun ManaSnapshot.hasNewerRadarThan(
+    other: ManaSnapshot, otherHasRadar: Boolean = true,
+    radarGeneratedAt: Long = generatedAt, otherRadarGeneratedAt: Long = other.generatedAt,
+): Boolean {
+    // Never re-enable a complete, explicitly disabled snapshot from a fallback.
+    if (!other.isOffline && other.radar.status == "disabled" && radar.status != "disabled") return false
+    if (!otherHasRadar) return true
+    if (currentRadarAt > 0L && other.currentRadarAt > 0L && currentRadarAt != other.currentRadarAt) {
+        return currentRadarAt > other.currentRadarAt
+    }
+    if (radarGeneratedAt != otherRadarGeneratedAt) return radarGeneratedAt > otherRadarGeneratedAt
+    return radar.status != "ok" && other.radar.status == "ok"
+}
+
+private fun JSONObject.withRadarFrom(raw: String): String {
+    val incoming = JSONObject(raw)
+    put("radar", incoming.getJSONObject("radar"))
+    fun events(root: JSONObject): List<JSONObject> {
+        val array = root.optJSONArray("recent_events") ?: return emptyList()
+        return (0 until array.length()).mapNotNull { array.optJSONObject(it) }
+    }
+    // Keep quota history from the trusted base. A newer Radar poll can
+    // contribute its own events even when the Codex sample has expired.
+    val radarEvents = events(incoming).filter {
+        it.optString("provider") == "radar" && normalizedEventId(it.opt("event_id") as? String) != null
+    }
+    if (radarEvents.isNotEmpty()) {
+        val merged = (radarEvents + events(this)).distinctBy { it.optString("event_id") }
+            .sortedByDescending { it.optLong("created_at") }.take(50)
+        put("recent_events", JSONArray(merged))
+    }
+    return toString()
+}
+
+internal const val RADAR_ONLY_SOURCE = "额度已过期"
 
 class ConfigStore internal constructor(private val prefs: SharedPreferences) {
     constructor(context: Context) : this(context.applicationContext.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE))
@@ -91,7 +141,8 @@ class ConfigStore internal constructor(private val prefs: SharedPreferences) {
         }
         if (changed) {
             parsedCache = null
-            editor.remove(KEY_CACHED_SNAPSHOT).remove(KEY_LAST_SYNC_AT).remove(KEY_LAST_SYNC_SOURCE)
+            editor.remove(KEY_CACHED_SNAPSHOT).remove(KEY_RADAR_GENERATED_AT)
+                .remove(KEY_LAST_SYNC_AT).remove(KEY_LAST_SYNC_SOURCE)
                 .remove(KEY_OFFLINE).remove(KEY_NTFY_SINCE).remove(KEY_LAST_READ_EVENT_AT)
                 .remove(KEY_NOTIFIED_EVENT_ORDER).remove(KEY_NOTIFIED_EVENT_IDS)
                 .remove(KEY_FCM_REGISTERED_AT).remove(KEY_FCM_ENABLED).remove(KEY_FCM_DEVICES)
@@ -121,15 +172,15 @@ class ConfigStore internal constructor(private val prefs: SharedPreferences) {
         readConfig()
     }
 
+    private fun parseCached(raw: String): ManaSnapshot? =
+        parsedCache?.takeIf { it.first === raw }?.second ?: runCatching { ManaJson.parseSnapshot(raw) }.getOrNull()
+
     fun loadCachedSnapshot(): ManaSnapshot? {
         val (raw, offline, edits) = synchronized(lock) {
             Triple(prefs.getString(KEY_CACHED_SNAPSHOT, null), prefs.getBoolean(KEY_OFFLINE, false), pending(readConfig()))
         }
         // Both widget sizes and the foreground can use the result of the network parse.
-        val cached = raw?.let {
-            parsedCache?.takeIf { entry -> entry.first === raw }?.second
-                ?: runCatching { ManaJson.parseSnapshot(it) }.getOrNull()
-        }
+        val cached = raw?.let(::parseCached)
         if (cached == null && edits.isEmpty()) return null
         val base = cached ?: ManaSnapshot()
         val snapshot = if (offline) base.copy(daemon = base.daemon.copy(stale = true)) else base
@@ -141,10 +192,34 @@ class ConfigStore internal constructor(private val prefs: SharedPreferences) {
         val snapshot = outcome.snapshot
         val fresh = snapshot != null && !snapshot.isOffline && raw != null
         val editor = prefs.edit().putString(KEY_LAST_SYNC_SOURCE, outcome.sourceLabel).putBoolean(KEY_OFFLINE, !fresh)
+        val previousRaw = prefs.getString(KEY_CACHED_SNAPSHOT, null)
+        val previous = previousRaw?.let(::parseCached)
+        // Keep the radar's generation time separate from the quota snapshot's generated_at.
+        val previousAt = prefs.getLong(KEY_RADAR_GENERATED_AT, previous?.generatedAt ?: 0L)
+        val hasRadar = snapshot != null && raw != null && snapshot.hasRadarState(raw)
+        val hadRadar = previous != null && previous.hasRadarState(previousRaw)
+        val keepRadar = snapshot != null && hadRadar &&
+            previous.hasNewerRadarThan(snapshot, hasRadar, previousAt, outcome.radarGeneratedAt)
         if (fresh) {
-            parsedCache = raw to snapshot
-            editor.putString(KEY_CACHED_SNAPSHOT, raw)
+            val stored = if (keepRadar) JSONObject(raw).withRadarFrom(previousRaw) else raw
+            parsedCache = stored to if (keepRadar) ManaJson.parseSnapshot(stored) else snapshot
+            editor.putString(KEY_CACHED_SNAPSHOT, stored)
+                .putLong(KEY_RADAR_GENERATED_AT, if (keepRadar) previousAt else outcome.radarGeneratedAt)
                 .putLong(KEY_LAST_SYNC_AT, System.currentTimeMillis() / 1000L)
+        } else if (hasRadar && !keepRadar) {
+            editor.putLong(KEY_RADAR_GENERATED_AT, outcome.radarGeneratedAt)
+            // Merge into the original wire data, never the view with pending calibrations overlaid.
+            val newEvents = snapshot.recentEvents.any { it.provider == "radar" && previous?.recentEvents?.contains(it) != true }
+            if (!hadRadar || previous.radar != snapshot.radar || newEvents) {
+                val base = if (previous != null) JSONObject(previousRaw) else JSONObject()
+                    .put("schema_version", 1)
+                    .put("generated_at", snapshot.generatedAt)
+                    .put("daemon", JSONObject().put("status", "running").put("stale", true))
+                    .put("quotas", JSONArray())
+                val merged = base.withRadarFrom(raw)
+                parsedCache = merged to ManaJson.parseSnapshot(merged)
+                editor.putString(KEY_CACHED_SNAPSHOT, merged)
+            }
         }
         editor.apply()
     }
@@ -293,6 +368,7 @@ class ConfigStore internal constructor(private val prefs: SharedPreferences) {
         private const val KEY_LIQUID_GLASS = "liquid_glass_enabled"
         private const val KEY_LOCAL_NOTIF = "local_notif"
         private const val KEY_CACHED_SNAPSHOT = "cached_snapshot_json"
+        private const val KEY_RADAR_GENERATED_AT = "radar_generated_at"
         private const val KEY_LAST_SYNC_AT = "last_sync_at"
         private const val KEY_LAST_SYNC_SOURCE = "last_sync_source"
         private const val KEY_QUOTA_ORDER = "quota_order_list"
@@ -313,6 +389,7 @@ data class SyncOutcome(
     val errorMessage: String? = null,
     val retryable: Boolean = false,
     val calibrationMessage: String? = null,
+    internal val radarGeneratedAt: Long = snapshot?.generatedAt ?: 0L,
 )
 
 enum class Endpoint { LAN, RELAY }
@@ -509,11 +586,17 @@ class ManaApiClient(
         } else null
         var retryable = false
         var offline: String? = null
+        var radarOnly: SyncOutcome? = null
         for ((label, base) in candidates) {
             try {
                 val body = readCompanion(config, base, "snapshot")
                 val snapshot = ManaJson.parseSnapshot(body)
                 if (snapshot.isOffline) {
+                    // Prefer a complete snapshot from another eligible endpoint if available.
+                    val previous = radarOnly?.snapshot
+                    if (snapshot.hasRadarState(body) && (previous == null || snapshot.hasNewerRadarThan(previous))) {
+                        radarOnly = SyncOutcome(snapshot, body, sourceLabel = RADAR_ONLY_SOURCE)
+                    }
                     offline = if (snapshot.daemon.status == "waiting_for_pc") "等待电脑首次同步" else "电脑离线或数据已过期"
                     if (config.lanBaseUrl.trim().isCleartextLan()) break
                     continue
@@ -525,18 +608,31 @@ class ManaApiClient(
                         requestId = UUID.randomUUID().toString(),
                     )
                 }
+                // The relay may still have fresh quotas but an older radar poll than the LAN.
+                val newer = radarOnly?.snapshot
+                val newerRaw = radarOnly?.rawSnapshotJson
+                if (newer != null && newerRaw != null && snapshot.daemon.status == "running" &&
+                    newer.hasNewerRadarThan(snapshot, snapshot.hasRadarState(body))
+                ) {
+                    val merged = JSONObject(body).withRadarFrom(newerRaw)
+                    return SyncOutcome(
+                        ManaJson.parseSnapshot(merged), merged, sourceLabel = label, radarGeneratedAt = newer.generatedAt,
+                    )
+                }
                 return SyncOutcome(snapshot, body, sourceLabel = label)
             } catch (e: Exception) {
                 retryable = retryable || e.isRetryable()
                 lastError = if (e is HttpFailure) "$label ${e.message}" else "$label 同步失败 (${e.javaClass.simpleName})"
             }
         }
+        if (radarOnly != null) offline = "部分额度已过期，等待电脑重新采集。"
+        val fallback = radarOnly ?: SyncOutcome(sourceLabel = if (offline != null) "电脑离线" else "离线缓存")
         if (config.hasNtfyDirect()) {
             val result = fetchNtfyFallbackEvents(config, ntfySinceEpoch)
             result.onSuccess {
-                return SyncOutcome(
+                return fallback.copy(
                     fallbackNtfyEvents = it,
-                    sourceLabel = if (offline == null) "ntfy 兜底" else "电脑离线 · ntfy 兜底",
+                    sourceLabel = radarOnly?.sourceLabel ?: if (offline == null) "ntfy 兜底" else "电脑离线 · ntfy 兜底",
                     errorMessage = offline ?: lastError,
                 )
             }.onFailure {
@@ -544,8 +640,7 @@ class ManaApiClient(
                 lastError = listOfNotNull(offline ?: lastError, "ntfy 兜底失败 (${it.javaClass.simpleName})").joinToString(" · ")
             }
         }
-        return SyncOutcome(
-            sourceLabel = if (offline != null) "电脑离线" else "离线缓存",
+        return fallback.copy(
             errorMessage = if (config.hasNtfyDirect()) lastError else offline ?: lastError ?: "未配置伴侣服务器地址",
             retryable = retryable,
         )
@@ -711,18 +806,27 @@ class ManaRepository(context: Context) {
         if (!store.isCurrent(revision)) return SyncOutcome()
         val outcome = api.syncSnapshot(config, store.loadNtfySince())
         if (!store.recordSync(revision, outcome)) return SyncOutcome()
-        if (outcome.snapshot != null) {
+        if (outcome.snapshot != null && !outcome.snapshot.isOffline) {
             for (edit in pending) {
                 if (edit.awaitingConfirmation && edit.matches(outcome.snapshot)) {
                     store.updatePending(config, edit.requestId, remove = true)
                 }
             }
-            ManaNotifier.dispatchUnseenEvents(app, store, outcome.snapshot.recentEvents, revision)
-        } else if (outcome.fallbackNtfyEvents.isNotEmpty()) {
+        }
+        val stored = outcome.snapshot?.let { store.loadCachedSnapshot() }
+        if (stored != null && (!stored.isOffline || stored.currentRadarAt > 0L)) {
+            val events = if (stored.isOffline) stored.recentEvents.filter { it.provider == "radar" } else stored.recentEvents
+            ManaNotifier.dispatchUnseenEvents(app, store, events, revision)
+        }
+        if (outcome.fallbackNtfyEvents.isNotEmpty()) {
             ManaNotifier.dispatchUnseenEvents(app, store, outcome.fallbackNtfyEvents, revision, ntfy = true)
         }
         ManaWidgetUpdater.updateAll(app)
-        outcome.copy(calibrationMessage = message, retryable = retryUpload || outcome.retryable)
+        // The foreground must show the same merged snapshot as the widgets.
+        val result = if (stored !== outcome.snapshot) {
+            outcome.copy(snapshot = stored, rawSnapshotJson = null)
+        } else outcome
+        result.copy(calibrationMessage = message, retryable = retryUpload || outcome.retryable)
     }
 
     companion object {

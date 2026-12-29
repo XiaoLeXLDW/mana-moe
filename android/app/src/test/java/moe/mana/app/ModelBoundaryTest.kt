@@ -4,6 +4,7 @@ import moe.mana.app.model.DaemonSettings
 import moe.mana.app.model.ManaJson
 import moe.mana.app.model.ManualCalibrationRequest
 import moe.mana.app.model.NtfyMode
+import moe.mana.app.model.isSafeHttpsUrl
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -38,6 +39,92 @@ class ModelBoundaryTest {
         assertTrue(ManaJson.parseSnapshot(snapshot.replace("\"status\"", "\"stale\":true,\"status\"")).isOffline)
         val staleWindow = snapshot.replace("[]", """[{"stale":true,"remaining_percent":25}]""")
         assertFalse(ManaJson.parseSnapshot(staleWindow).isOffline)
+    }
+
+    @Test
+    fun legacyRadarDefaultsRemainCompatibleWithV1AndMissingOptionalLists() {
+        val legacy = JSONObject("""
+            {
+              "status":"ok", "updated_at":120,
+              "sources":{"home":{"status":"ok","last_success_at":119},"speed":{"status":"error"}},
+              "reset_ledger":[{"title":"重置","date":"12-29","url":"https://example.org/reset"}],
+              "news":[{"title":"服务异常"},{"title":"新功能"}],
+              "ratings":[{"model":"codex","score":8.8,"sample_count":2}],
+              "speed":[{"model":"codex","tokens_per_second":33.2}],
+              "future_version_field":true
+            }
+        """.trimIndent())
+        for (meta in listOf(null, JSONObject.NULL, JSONObject(), JSONObject("""{"unknown":42}"""))) {
+            val radar = ManaJson.parseSnapshot(JSONObject(snapshot).put("radar", legacy.put("source_meta", meta)).toString()).radar
+            assertEquals(setOf("home", "speed"), radar.sources.map { it.name }.toSet())
+            val home = radar.sources.single { it.name == "home" }
+            assertEquals("home", home.displayName)
+            assertEquals("community", home.tier)
+            assertEquals("codex", home.provider)
+            assertFalse(home.stale)
+            assertEquals(0, home.itemCount)
+            assertEquals(119L, home.lastSuccessAt)
+            assertTrue(radar.incidents.isEmpty() && radar.tracks.isEmpty() && radar.serviceStatus.isEmpty())
+            val entry = radar.resetLedger.single()
+            assertTrue(entry.isHighImportance)
+            assertEquals("codex", entry.provider)
+            assertEquals("community", entry.verification)
+            assertTrue(entry.reportedBy.isEmpty() && entry.evidenceUrls.isEmpty())
+            assertFalse(entry.primaryVerified)
+            assertNull(entry.publishedAtEpoch)
+            assertEquals(listOf("high", "normal"), radar.news.map { it.importance })
+            assertTrue(radar.news.all { it.provider == "codex" && it.independentEvidenceCount == 0 })
+            assertEquals(10.0, radar.ratings.single().scale, 0.0)
+            assertEquals("5m", radar.speed.single().window)
+            assertEquals(0, radar.speed.single().samples)
+            assertFalse(radar.speed.single().lowSample)
+        }
+    }
+
+    @Test
+    fun invalidRadarMeasurementsCannotProduceNonFiniteValuesOrWrapCounts() {
+        val radar = ManaJson.parseSnapshot("""
+            {
+              "schema_version":1, "generated_at":123, "daemon":{"status":"running"}, "quotas":[],
+              "radar":{
+                "source_meta":{"one":{"item_count":-1,"name":null,"tier":null}},
+                "tracks":[null,{"reported_by":[null,42,"","home","home"],"independent_evidence_count":-1}],
+                "ratings":[
+                  {"score":"NaN","scale":"Infinity","sample_count":4294967300},
+                  {"score":"Infinity","scale":0,"sample_count":-3},
+                  {"score":-4,"scale":"-Infinity","sample_count":"1.5"},
+                  {"score":"invalid","scale":-3,"sample_count":"9223372036854775808"}
+                ],
+                "speed":[
+                  {"tokens_per_second":"-Infinity","samples":-10,"devices":2147483648},
+                  {"tokens_per_second":"NaN","samples":1.5,"devices":"invalid"},
+                  {"tokens_per_second":-20,"samples":null,"devices":-1}
+                ]
+              }
+            }
+        """.trimIndent()).radar
+        assertEquals(0, radar.sources.single().itemCount)
+        assertEquals("one", radar.sources.single().displayName)
+        assertEquals(listOf("home"), radar.tracks.single().reportedBy)
+        assertEquals(0, radar.tracks.single().independentEvidenceCount)
+        assertEquals(listOf(Int.MAX_VALUE, 0, 0, 0), radar.ratings.map { it.sampleCount })
+        assertTrue(radar.ratings.all { it.score == 0.0 && it.scale == 10.0 })
+        assertEquals(listOf(Int.MAX_VALUE, 0, 0), radar.speed.map { it.devices })
+        assertTrue(radar.speed.all { it.tokensPerSecond == 0.0 && it.samples == 0 })
+    }
+
+    @Test
+    fun radarLinksOnlyAllowBoundedHttpsUrlsWithoutCredentials() {
+        val origin = "https://example.org/"
+        assertTrue(isSafeHttpsUrl("HTTPS://example.org:443/incident/123"))
+        assertTrue(isSafeHttpsUrl(origin.padEnd(2048, 'a')))
+        listOf(
+            "", "javascript:alert(1)", "http://example.org/", "https:///path", "//example.org/",
+            "https://name:password@example.org/", "https://@example.org/", "https://bad host/",
+            "https://example.org:99999/", "https://example.org\\@other.invalid/", "https://example.org/\n",
+            "https://example.org/?next=other", "https://example.org/#fragment",
+            origin.padEnd(2049, 'a'), origin + "中".repeat(700),
+        ).forEach { assertFalse(it, isSafeHttpsUrl(it)) }
     }
 
     @Test

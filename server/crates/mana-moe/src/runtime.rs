@@ -242,33 +242,47 @@ pub(crate) async fn watch_relay(app: App) {
 
 async fn watch_radar(app: App, path: PathBuf) {
     loop {
+        let (config, generation) = app.radar_config();
         tokio::select! {
             biased;
             _ = app.radar_refresh.notified() => (),
-            _ = poll_radar(&app, path.clone()), if app.config()["radar"]["enabled"] == true => (),
+            _ = poll_radar(&app, path.clone(), &config, generation), if config["radar"]["enabled"] == true => (),
         }
     }
 }
 
-async fn poll_radar(app: &App, path: PathBuf) {
-    let mut provider = radar::Provider::new(&app.config(), path);
+async fn poll_radar(app: &App, path: PathBuf, config: &serde_json::Value, generation: u64) {
+    let mut provider = radar::Provider::new(config, path);
     loop {
         provider.poll().await;
-        app.update_radar(provider.snapshot());
-        let config = app.config();
-        if let Some(update) = provider.changes(&config) {
-            match app.notifier.persist(update.event.as_slice(), now()) {
-                Ok(items) => {
-                    // No cancellation point between recording and advancing the cursor.
-                    provider.accept(update);
-                    if app.notifier.deliver_batch(app, &items).await.is_err() {
+        let result = app.update_radar(generation, provider.snapshot(), |config| {
+            let Some(update) = provider.changes(config) else {
+                return Ok(Vec::new());
+            };
+            let items = app
+                .notifier
+                .persist_radar(update.event.as_slice(), now(), generation)?;
+            provider.accept(update);
+            Ok(items)
+        });
+        match result {
+            // Drop this provider and all cached sources on a generation change.
+            Ok(None) => return,
+            Ok(Some(items)) => {
+                for item in &items {
+                    if app
+                        .notifier
+                        .deliver_radar(app, item, generation)
+                        .await
+                        .is_err()
+                    {
                         logs::warn("Radar notification delivery state unavailable");
                     }
                 }
-                Err(_) => logs::warn("Radar event persistence failed"),
             }
+            Err(_) => logs::warn("Radar event persistence failed"),
         }
-        sleep(radar::interval(&config)).await;
+        sleep(radar::interval(&app.config())).await;
     }
 }
 

@@ -56,6 +56,98 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
   ].map((message, i) => new Date((now - 181 + i * 11) * 1000).toISOString() + ' ' + message);
   let autostart = true;
 
+  const radarSources = [
+    ['openai_summary', 'OpenAI 状态概览', 'status.openai.com', 'codex', 'openai_official', 5, 'official'],
+    ['openai_incidents', 'OpenAI 官方事故', 'status.openai.com', 'codex', 'openai_official', 1, 'official'],
+    ['openai_atom', 'OpenAI 事故组件流', 'status.openai.com', 'codex', 'openai_official', 1, 'official'],
+    ['google_cloud_incidents', 'Google Cloud 状态', 'status.cloud.google.com', 'antigravity', 'google_official', 0, 'official'],
+    ['google_workspace_incidents', 'Google Workspace Gemini 状态', 'www.google.com', 'antigravity', 'google_official', 0, 'official'],
+    ['antigravity_releases', 'Antigravity 官方发布', 'antigravity.google', 'antigravity', 'google_official', 4, 'official'],
+    ['antigravity_blog', 'Antigravity 官方博客', 'antigravity.google', 'antigravity', 'google_official', 3, 'official'],
+    ['home', 'Codex Radar', 'codexradar.com', 'codex', 'radar_network', 42],
+    ['ratings', 'Codex Radar 评分', 'codexradar.com', 'codex', 'radar_network', 8],
+    ['speed', 'Agent Speed (速蹬)', 'speed-api.codexradar.com', 'both', 'radar_network', 12],
+    ['geminiradar_ledger', 'Gemini Radar 台账', 'geminiradar.com', 'antigravity', 'radar_network', 6],
+    ['geminiradar_home', 'Gemini Radar 资讯', 'geminiradar.com', 'antigravity', 'radar_network', 10],
+    ['geminiradar_iq', 'Gemini Radar 基准', 'geminiradar.com', 'antigravity', 'radar_network', 4],
+    ['nextreset_codex', 'NextReset.org Codex', 'nextreset.org', 'codex', 'nextreset_org', 7],
+    ['nextreset_gemini', 'NextReset.net Gemini', 'nextreset.net', 'antigravity', 'nextreset_net', 5],
+    ['codex_reset', 'Codex Reset', 'codex-reset.com', 'codex', 'codex_reset', 3],
+    ['reset_tracker', 'Reset Tracker', 'reset-tracker.com', 'both', 'reset_tracker', 6],
+    ['didcodexreset', 'Did Codex Reset', 'didcodexreset.com', 'codex', 'didcodexreset_family', 4],
+    ['agyreset', 'Agy Reset', 'agyreset.com', 'antigravity', 'didcodexreset_family', 3],
+    ['resetbell_codex', 'ResetBell Codex', 'resetbell.dev', 'codex', 'resetbell', 8],
+    ['resetbell_gemini', 'ResetBell Gemini', 'resetbell.dev', 'antigravity', 'resetbell', 3],
+    ['antigravity_resets', 'Antigravity Resets', 'antigravity-resets.com', 'antigravity', 'antigravity_resets', 4],
+    ['tokrate_speed', 'Tokrate 独立测速', 'tokrate.dev', 'both', 'tokrate', 15],
+  ];
+  function radarSnapshot(enabled) {
+    const status = enabled ? 'ok' : 'disabled';
+    const updated_at = enabled ? now - 120 : null;
+    const health = {status, last_success_at: updated_at, last_error: null};
+    const sources = {home: {...health}, ratings: {...health}, speed: {...health}};
+    const source_meta = Object.fromEntries(radarSources.map(([id, name, domain, provider, operator_group, count, tier = 'community']) =>
+      [id, {name, domain, provider, operator_group, tier, ...health, stale: false, item_count: enabled ? count : 0}]));
+    const base = {status, updated_at, sources, source_meta};
+    const from = source => ({source, source_name: source_meta[source].name});
+    const stamp = time => new Date((time + 8 * 3600) * 1000).toISOString().slice(0, 16).replace('T', ' ');
+    const service_status = {
+      codex: {status: enabled ? 'operational' : 'unknown', label: 'OpenAI Codex 官方状态' + (enabled ? '正常' : '未知'), source: 'openai_status',
+        scope: 'Codex Web/API/CLI/IDE/Desktop', active_incidents: 0, observed_at: updated_at},
+      antigravity: {status: enabled ? 'operational' : 'unknown', label: 'Google 官方状态' + (enabled ? '正常' : '未知') + '（企业版/Gemini 范围）', source: 'google_status',
+        scope: 'Antigravity Enterprise / Gemini Code Assist / Vertex / Workspace', active_incidents: 0, observed_at: updated_at},
+    };
+    if (!enabled) return {...base, service_status, tracks: [], incidents: [], reset_ledger: [], news: [], ratings: [], speed: []};
+    const reset_ledger = [
+      {id: 'evt_codex_reset', provider: 'codex', product: 'codex', kind: 'direct_reset', phase: 'confirmed',
+        ledger_event: 'stationmaster:demo', ledger_kind: 'direct', date_basis: 'ledger', confirmation: 'owner',
+        title: 'Codex 额度重置', date: stamp(now - 3600).slice(0, 10), detail: '多站监测到额度恢复，实际到账以个人额度页为准。',
+        importance: 'high', verification: 'corroborated', ...from('home'), reported_by: ['home','codex_reset','nextreset_codex'],
+        independent_evidence_count: 3, primary_verified: false, url: 'https://codex-reset.com/timeline',
+        evidence_urls: ['https://codex-reset.com/timeline','https://nextreset.org/','https://codexradar.com/'],
+        published_at: stamp(now - 3600), published_at_epoch: now - 3600},
+      {id: 'evt_agy_reset', provider: 'antigravity', product: 'antigravity', kind: 'direct_reset', phase: 'observed',
+        title: 'Antigravity 额度恢复', date: stamp(now - 7200).slice(0, 10), detail: 'Gemini Radar 站方观察到额度恢复。',
+        importance: 'high', verification: 'curated', ...from('geminiradar_ledger'), reported_by: ['geminiradar_ledger'],
+        independent_evidence_count: 1, primary_verified: false, url: 'https://geminiradar.com/',
+        evidence_urls: ['https://geminiradar.com/'], published_at: stamp(now - 7200), published_at_epoch: now - 7200},
+    ];
+    const tracks = reset_ledger.map(item => ({
+      id: item.provider + ':hard_reset', provider: item.provider, track: 'hard_reset',
+      state: item.phase === 'confirmed' ? 'completed' : item.phase, headline: item.title, detail: item.detail,
+      verification: item.verification, independent_evidence_count: item.independent_evidence_count,
+      reported_by: item.reported_by, url: item.url, updated_at: item.published_at,
+    }));
+    const incidents = [
+      {id: 'openai:01MA5BNV2RZZF6BR4WXDGV5ECD', provider: 'codex', product: 'codex', title: 'Codex 代码审查延迟',
+        status: 'resolved', impact: 'minor', summary: '服务已恢复。', source: 'openai_status', source_name: 'OpenAI 官方状态',
+        kind: 'incident', verification: 'official', reported_by: ['openai_incidents','openai_atom'],
+        started_at: stamp(now - 86400), started_at_epoch: now - 86400, updated_at: stamp(now - 83400),
+        updated_at_epoch: now - 83400, resolved_at: stamp(now - 83400), active: false,
+        url: 'https://status.openai.com/incidents/01MA5BNV2RZZF6BR4WXDGV5ECD'},
+    ];
+    const news = [
+      {id: 'news_agy_release', title: 'Antigravity CLI 更新', summary: '优化额度显示。', url: 'https://antigravity.google/docs/changelog/',
+        importance: 'normal', provider: 'antigravity', product: 'antigravity', kind: 'release', phase: 'announced',
+        verification: 'official', ...from('antigravity_releases'), reported_by: ['antigravity_releases'],
+        evidence_urls: ['https://antigravity.google/docs/changelog/'],
+        independent_evidence_count: 1, primary_verified: false, published_at: stamp(now - 1800), published_at_epoch: now - 1800},
+    ];
+    const ratings = [
+      {model: 'gpt-6-astra-max', score: 8.8, sample_count: 8, provider: 'codex', ...from('ratings'),
+        scale: 10, metric: 'community_rating'},
+      {model: 'gemini-4-hydrogen-high', score: 150, sample_count: 60, provider: 'antigravity', ...from('geminiradar_iq'),
+        scale: 150, metric: 'benchmark_iq'},
+    ];
+    const speed = [
+      {model: 'gpt-6.3-astra', tokens_per_second: 35.56, window: '5m', provider: 'codex', ...from('speed'),
+        samples: 2480, devices: 148, low_sample: false},
+      {model: 'gpt-6.3-astra', tokens_per_second: 40.4, window: '24h', provider: 'codex', ...from('tokrate_speed'),
+        samples: 1214, devices: 14, low_sample: false},
+    ];
+    return {...base, service_status, tracks, incidents, reset_ledger, news, ratings, speed};
+  }
+
   // The desktop preview supplies the initial QR and matching link from Rust.
   let previewPairing = window.previewPairing;
   function placeholder(seed) {
@@ -75,7 +167,7 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
 
   window.mockRpc = async (method, params) => {
     switch (method) {
-      case 'app_info': return {version: window.previewVersion || '1.1.1', github: 'https://github.com/XiaoLeXLDW/mana-moe'};
+      case 'app_info': return {version: window.previewVersion || '1.2.0', github: 'https://github.com/XiaoLeXLDW/mana-moe'};
       case 'get_config': return structuredClone(config);
       case 'save_config':
         if (params.relay) checkRelay(params.relay);
@@ -110,6 +202,7 @@ if (new URLSearchParams(location.search).get('mock') === '1') {
       }
       case 'get_overview':
         return {
+          radar: radarSnapshot(config.radar.enabled),
           quotas, rules: config.rules, paths: {codex: true, antigravity: true},
           relay: {enabled: config.relay.enabled, last_sync_at: now - 3, fcm_devices: 1,
             error: relayToken(config.relay.url) === (secrets.relay || secrets.server) ? null : '鉴权失败'},

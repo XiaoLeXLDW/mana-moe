@@ -1,9 +1,12 @@
 package moe.mana.app
 
+import android.content.SharedPreferences
 import com.sun.net.httpserver.HttpServer
+import moe.mana.app.data.ConfigStore
 import moe.mana.app.data.Endpoint
 import moe.mana.app.data.MAX_RESPONSE_BYTES
 import moe.mana.app.data.ManaApiClient
+import moe.mana.app.data.SyncOutcome
 import moe.mana.app.data.readResponse
 import moe.mana.app.data.TimeFormatters
 import moe.mana.app.model.DaemonHealth
@@ -14,7 +17,12 @@ import moe.mana.app.model.ManaJson
 import moe.mana.app.model.ManualCalibrationRequest
 import moe.mana.app.model.NtfyMode
 import moe.mana.app.model.QuotaSeverity
+import moe.mana.app.ui.RadarFeed
 import moe.mana.app.ui.lowestDisplayQuota
+import moe.mana.app.ui.radarPhaseLabel
+import moe.mana.app.ui.radarVerificationLabel
+import moe.mana.app.ui.reportingSources
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -23,6 +31,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.ByteArrayOutputStream
+import java.lang.reflect.Proxy
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
@@ -408,6 +417,212 @@ class ManaContractTest {
         assertFalse(unauthorized.syncSnapshot(config, 0L).retryable)
     }
 
+    private fun radarSnapshot(
+        status: String = "running", radarStatus: String = "ok", updated: Long? = 20L, stale: Boolean = true,
+        generatedAt: Long = if (stale) 30L else 10L,
+    ) = """
+        {
+          "schema_version":1,"generated_at":$generatedAt,
+          "daemon":{"status":"$status","stale":$stale},
+          "quotas":[{"id":"codex","remaining_percent":${if (stale) 1 else 80},"stale":$stale}],
+          "credits":{"codex_credits":{"balance":${if (stale) 0 else 42}}},
+          "radar":{"status":"$radarStatus","updated_at":$updated}
+        }
+    """.trimIndent()
+
+    @Test
+    fun newerLanRadarStateSurvivesBothExpiredAndCompleteRelayQuotas() {
+        val config = LocalAppConfig(lanBaseUrl = "https://lan.invalid", primaryBaseUrl = "https://relay.invalid")
+        for ((status, updated) in listOf(
+            "disabled" to null, "unavailable" to null, "partial_failure" to null,
+            "partial_failure" to 10L, "partial_failure" to 20L,
+        )) {
+            val lan = radarSnapshot(radarStatus = status, updated = updated)
+            val expected = ManaJson.parseSnapshot(lan).radar
+            var relay = radarSnapshot(updated = 10L, stale = true, generatedAt = 10L)
+            val api = ManaApiClient(openConnection = { url ->
+                StubConnection(url, 200, if (url.host == "lan.invalid") lan else relay)
+            })
+            // The second read starts with the relay, reversing the candidate order.
+            repeat(2) { assertEquals(expected, api.syncSnapshot(config, 0L).snapshot?.radar) }
+            relay = radarSnapshot(updated = 10L, stale = false)
+            val merged = api.syncSnapshot(config, 0L)
+            assertEquals(expected, merged.snapshot?.radar)
+            assertEquals(10L, merged.snapshot?.generatedAt)
+            assertEquals(80.0, merged.snapshot!!.quotas.single().remainingPercent, 0.0)
+            assertEquals(merged.snapshot, ManaJson.parseSnapshot(merged.rawSnapshotJson!!))
+
+            val prefs = reparsingPreferences()
+            val store = ConfigStore(prefs)
+            assertTrue(store.recordSync(0L, merged))
+            // The preferred relay catches up in stages, first with an older snapshot.
+            relay = radarSnapshot(updated = 10L, stale = false, generatedAt = 25L)
+            assertTrue(store.recordSync(0L, api.syncSnapshot(config, 0L)))
+            val cached = ConfigStore(prefs).loadCachedSnapshot()!!
+            assertEquals(25L, cached.generatedAt)
+            assertEquals(expected, cached.radar)
+            relay = radarSnapshot(updated = 35L, stale = false, generatedAt = 40L)
+            assertTrue(store.recordSync(0L, api.syncSnapshot(config, 0L)))
+            assertEquals("ok", store.loadCachedSnapshot()!!.radar.status)
+        }
+    }
+
+    @Test
+    fun repeatedDisabledRelaySnapshotsCannotRollBackTheLanRadarTime() {
+        val config = LocalAppConfig(lanBaseUrl = "https://lan.invalid", primaryBaseUrl = "https://relay.invalid")
+        val lan = radarSnapshot(radarStatus = "disabled", updated = null)
+        var relay = radarSnapshot(radarStatus = "disabled", updated = null, stale = false)
+        val api = ManaApiClient(openConnection = { url ->
+            StubConnection(url, 200, if (url.host == "lan.invalid") lan else relay)
+        })
+        val store = ConfigStore(reparsingPreferences())
+        // Merge two disabled states, then read the older disabled relay alone.
+        repeat(2) { assertTrue(store.recordSync(0L, api.syncSnapshot(config, 0L))) }
+        relay = radarSnapshot(updated = 20L, stale = false, generatedAt = 25L)
+        assertTrue(store.recordSync(0L, api.syncSnapshot(config, 0L)))
+        assertEquals("disabled", store.loadCachedSnapshot()!!.radar.status)
+    }
+
+    @Test
+    fun radarTiesPreserveExplicitFailureWithoutTreatingMissingDataAsUnavailable() {
+        val config = LocalAppConfig(lanBaseUrl = "https://lan.invalid", primaryBaseUrl = "https://relay.invalid")
+        fun mergedStatus(lan: String, generatedAt: Long): String {
+            val relay = radarSnapshot(updated = 10L, stale = false, generatedAt = generatedAt)
+            val api = ManaApiClient(openConnection = { url ->
+                StubConnection(url, 200, if (url.host == "lan.invalid") lan else relay)
+            })
+            return checkNotNull(api.syncSnapshot(config, 0L).snapshot).radar.status
+        }
+        val failure = radarSnapshot(radarStatus = "partial_failure", updated = 10L)
+        assertEquals("partial_failure", mergedStatus(failure, 30L))
+        assertEquals("ok", mergedStatus(failure, 40L))
+        assertEquals("ok", mergedStatus(JSONObject(failure).apply { remove("radar") }.toString(), 10L))
+
+        // The legacy default and explicit "unavailable" parse to the same model.
+        val store = ConfigStore(reparsingPreferences())
+        for (raw in listOf(
+            SNAPSHOT, radarSnapshot(radarStatus = "unavailable", updated = null),
+            radarSnapshot(updated = 10L, stale = false, generatedAt = 25L),
+        )) {
+            assertTrue(store.recordSync(0L, SyncOutcome(ManaJson.parseSnapshot(raw), raw)))
+        }
+        assertEquals("unavailable", store.loadCachedSnapshot()!!.radar.status)
+    }
+
+    @Test
+    fun radarSurvivesStaleQuotaWhileCompleteEndpointsTakePrecedence() {
+        val config = LocalAppConfig(lanBaseUrl = "https://lan.invalid", ntfyTopicUrl = "https://ntfy.invalid/topic")
+        val fetched = mutableListOf<String>()
+        var body = withEvents(radarSnapshot(radarStatus = "partial_failure"), "radar" to "new", "codex" to "expired")
+        var relay = radarSnapshot(updated = 10, stale = false)
+        val api = ManaApiClient(openConnection = { url ->
+            fetched += url.path
+            when (url.host) {
+                "lan.invalid" -> StubConnection(url, 200, body)
+                "ntfy.invalid" -> StubConnection(url, 200, """{"event":"message","id":"fallback","time":25}""")
+                else -> StubConnection(url, 200, relay)
+            }
+        })
+        val result = api.syncSnapshot(config, 0L)
+        assertEquals(20L, result.snapshot?.radar?.updatedAt)
+        assertTrue(result.snapshot!!.isOffline)
+        assertEquals(body, result.rawSnapshotJson)
+        assertEquals("ntfy:fallback", result.fallbackNtfyEvents.single().eventId)
+        assertEquals(listOf("/api/v1/snapshot", "/topic/json"), fetched)
+        val dual = config.copy(primaryBaseUrl = "https://relay.invalid")
+        val full = api.syncSnapshot(dual, 0L)
+        assertEquals("远程服务", full.sourceLabel)
+        assertEquals(listOf("/api/v1/snapshot", "/api/v1/snapshot", "/api/v1/client/heartbeat"), fetched.takeLast(3))
+        val merged = checkNotNull(full.snapshot)
+        assertFalse(merged.isOffline)
+        assertEquals(10L, merged.generatedAt)
+        assertEquals(80.0, merged.quotas.single().remainingPercent, 0.0)
+        assertEquals(20L, merged.radar.updatedAt)
+        assertEquals(listOf("new"), merged.recentEvents.map { it.eventId })
+        assertEquals(merged, ManaJson.parseSnapshot(full.rawSnapshotJson!!))
+        assertEquals("/api/v1/client/heartbeat", fetched.last())
+        relay = radarSnapshot(radarStatus = "disabled", updated = null, stale = false)
+        api.syncSnapshot(config, 0L) // Prefer the LAN again for the next dual-endpoint read.
+        assertEquals("disabled", api.syncSnapshot(dual, 0L).snapshot?.radar?.status)
+        assertEquals(listOf("/api/v1/snapshot", "/api/v1/snapshot", "/api/v1/client/heartbeat"), fetched.takeLast(3))
+        for (invalid in listOf(
+            radarSnapshot(status = "pc_offline"), radarSnapshot(status = "waiting_for_pc"),
+            radarSnapshot(status = "offline"), radarSnapshot(updated = null),
+            radarSnapshot(radarStatus = "disabled"), radarSnapshot(radarStatus = "unavailable"),
+        )) {
+            body = invalid
+            val offline = api.syncSnapshot(config, 0L)
+            assertNull(offline.snapshot)
+            assertNull(offline.rawSnapshotJson)
+            assertEquals("ntfy:fallback", offline.fallbackNtfyEvents.single().eventId)
+        }
+    }
+
+    private fun withEvents(raw: String, vararg events: Pair<String, String>): String {
+        val rows = JSONArray()
+        events.forEach { (provider, id) ->
+            rows.put(JSONObject().put("event_id", id).put("provider", provider).put("priority", 4).put("created_at", 20))
+        }
+        return JSONObject(raw).put("recent_events", rows).toString()
+    }
+
+    private fun reparsingPreferences(): SharedPreferences {
+        // Copy strings on read to force a fresh parse instead of ConfigStore's identity cache.
+        val values = mutableMapOf<String, Any?>()
+        val editor = Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences.Editor::class.java)) { proxy, op, args ->
+            if (op.name.startsWith("put")) values[args[0] as String] = args[1]
+            proxy
+        }
+        return Proxy.newProxyInstance(javaClass.classLoader, arrayOf(SharedPreferences::class.java)) { _, op, args ->
+            if (op.name == "edit") editor else {
+                val value = values[args[0]] ?: args[1]
+                if (value is String) String(value.toCharArray()) else value
+            }
+        } as SharedPreferences
+    }
+
+    @Test
+    fun radarOnlySyncPreservesGoodQuotaCreditsAndTimestampEvenAfterCacheReparse() {
+        val prefs = reparsingPreferences()
+        val store = ConfigStore(prefs)
+        fun record(raw: String) {
+            assertTrue(store.recordSync(0L, SyncOutcome(ManaJson.parseSnapshot(raw), raw)))
+        }
+        record(radarSnapshot(updated = 5))
+        val cold = store.loadCachedSnapshot()!!
+        assertEquals(5L, cold.radar.updatedAt)
+        assertTrue(cold.isOffline && cold.quotas.isEmpty())
+        assertEquals(0L, store.lastSyncAt())
+        val full = withEvents(radarSnapshot(updated = 10, stale = false), "codex" to "good")
+        record(full)
+        val good = store.loadCachedSnapshot()!!
+        val stamp = store.lastSyncAt()
+        assertTrue(stamp > 0L)
+        val newer = withEvents(radarSnapshot(radarStatus = "partial_failure"), "radar" to "new", "codex" to "expired")
+        repeat(2) { record(newer) }
+        record(radarSnapshot(updated = 15))
+        record(radarSnapshot(status = "pc_offline", updated = 40))
+        record(radarSnapshot(status = "waiting_for_pc", updated = 50))
+        val cached = ConfigStore(prefs).loadCachedSnapshot()!!
+        assertTrue(cached.isOffline)
+        assertEquals(good.generatedAt, cached.generatedAt)
+        assertEquals(good.quotas, cached.quotas)
+        assertEquals(good.credits, cached.credits)
+        assertEquals(stamp, store.lastSyncAt())
+        assertEquals(20L, cached.radar.updatedAt)
+        assertEquals("partial_failure", cached.radar.status)
+        assertEquals(listOf("new", "good"), cached.recentEvents.map { it.eventId })
+        record(full)
+        val complete = store.loadCachedSnapshot()!!
+        assertFalse(complete.isOffline)
+        assertEquals(cached.radar, complete.radar)
+        assertEquals(cached.recentEvents, complete.recentEvents)
+        record(radarSnapshot(radarStatus = "disabled", updated = null))
+        assertEquals("disabled", store.loadCachedSnapshot()!!.radar.status)
+        record(radarSnapshot(radarStatus = "partial_failure", updated = null))
+        assertEquals("partial_failure", store.loadCachedSnapshot()!!.radar.status)
+    }
+
     @Test
     fun responseLimitCountsBytesWithoutDependingOnContentLength() {
         assertEquals(MAX_RESPONSE_BYTES, readResponse(ByteArray(MAX_RESPONSE_BYTES).inputStream()).length)
@@ -541,6 +756,185 @@ class ManaContractTest {
         assertFalse(snap.radar.news[1].isHighImportance)
         assertEquals(1, snap.recentEvents.size)
         assertEquals("evt_abc123", snap.recentEvents[0].eventId)
+    }
+
+    @Test
+    fun parsesMultiSourceRadarWithoutMixingOperatorsMetricsOrProviders() {
+        val radar = ManaJson.parseSnapshot("""
+            {
+              "schema_version":1,"generated_at":1000,"daemon":{"status":"running"},"quotas":[],
+              "radar":{
+                "status":"partial_failure","updated_at":999,
+                "sources":{"home":{"status":"error"}},
+                "source_meta":{
+                  "home":{"name":"Codex Radar","provider":"codex","tier":"community","operator_group":"network",
+                    "domain":"example.org","status":"ok","last_success_at":999,"stale":false,"item_count":42},
+                  "google":{"name":"Google Cloud","provider":"antigravity","tier":"official","status":"error",
+                    "stale":true,"last_error":"timeout"}
+                },
+                "service_status":{
+                  "codex":{"status":"operational","label":"正常","source":"openai","scope":"CLI","observed_at":998},
+                  "antigravity":{"status":"degraded","label":"降级","source":"google","scope":"Gemini Code Assist",
+                    "active_incidents":1,"observed_at":990}
+                },
+                "tracks":[{"id":"codex:hard_reset","provider":"codex","track":"hard_reset","state":"completed",
+                  "headline":"重置","detail":"已到账","verification":"corroborated","independent_evidence_count":2,
+                  "reported_by":["home","two"],"url":"https://example.org/reset","updated_at":"08:12"}],
+                "incidents":[{"id":"incident","provider":"antigravity","product":"antigravity_enterprise",
+                  "title":"延迟","status":"investigating","impact":"major","summary":"调查中","source":"google",
+                  "source_name":"Google Cloud","verification":"official","started_at":"08:20","updated_at":"08:40",
+                  "kind":"incident","reported_by":["google"],"updated_at_epoch":990,
+                  "resolved_at":null,"started_at_epoch":900,"active":true,"url":"https://example.org/status"}],
+                "reset_ledger":[{"id":"reset","title":"额度恢复","date":"12-29","detail":"示例",
+                  "url":"https://example.org/reset","importance":"high","provider":"codex","product":"codex",
+                  "kind":"direct_reset","phase":"confirmed","verification":"corroborated","source":"home",
+                  "ledger_event":"stationmaster:sample","ledger_kind":"direct","date_basis":"ledger","confirmation":"owner",
+                  "source_name":"Codex Radar","reported_by":["home","two","mirror"],"independent_evidence_count":2,
+                  "primary_verified":true,"evidence_urls":["https://example.org/reset","javascript:alert(1)"],
+                  "published_at":"08:10","published_at_epoch":880}],
+                "news":[{"id":"notice","title":"发卡","provider":"antigravity","product":"gemini_app",
+                  "kind":"banked_reset","phase":"announced","verification":"official","importance":"high",
+                  "source":"google","source_name":"Google","reported_by":["google"],"independent_evidence_count":1,
+                  "primary_verified":true,"published_at_epoch":910,"evidence_urls":["https://example.org/notice","bad"]}],
+                "ratings":[
+                  {"model":"codex","score":8.8,"sample_count":8,"provider":"codex","source":"ratings",
+                    "source_name":"社区评分","scale":10,"metric":"community_rating"},
+                  {"model":"gemini","score":150.0,"sample_count":60,"provider":"antigravity","source":"iq",
+                    "source_name":"基准","scale":150,"metric":"benchmark_iq"}
+                ],
+                "speed":[
+                  {"model":"codex","tokens_per_second":35.56,"window":"5m","provider":"codex","source":"speed",
+                    "source_name":"Agent Speed","samples":2480,"devices":148,"low_sample":false},
+                  {"model":"codex","tokens_per_second":40.40,"window":"24h","provider":"codex","source":"tokrate_speed",
+                    "source_name":"Tokrate","samples":12,"devices":2,"low_sample":true}
+                ]
+              }
+            }
+        """.trimIndent()).radar
+        assertEquals(999L, radar.updatedAt)
+        assertEquals(2, radar.sources.size)
+        val home = radar.sources.single { it.name == "home" }
+        assertEquals("ok", home.status)
+        assertEquals("Codex Radar", home.displayName)
+        assertEquals("network", home.operatorGroup)
+        assertEquals("example.org", home.domain)
+        assertEquals(42, home.itemCount)
+        assertTrue(radar.sources.single { it.tier == "official" }.stale)
+        val service = radar.serviceStatus.single { it.provider == "antigravity" }
+        assertEquals("degraded", service.status)
+        assertEquals("Gemini Code Assist", service.scope)
+        assertEquals(1, service.activeIncidents)
+        assertEquals(990L, service.observedAt)
+        val track = radar.tracks.single()
+        assertEquals("hard_reset", track.track)
+        assertEquals("completed", track.state)
+        assertEquals(2, track.independentEvidenceCount)
+        assertEquals(listOf("home", "two"), track.reportedBy)
+        val incident = radar.incidents.single()
+        assertEquals("incident", incident.kind)
+        assertEquals(listOf("google"), incident.reportedBy)
+        assertEquals(990L, incident.updatedAtEpoch)
+        assertEquals("antigravity_enterprise", incident.product)
+        assertTrue(incident.active)
+        assertEquals("major", incident.impact)
+        assertEquals(900L, incident.startedAtEpoch)
+        assertNull(incident.resolvedAt)
+        val entry = radar.resetLedger.single()
+        assertEquals("reset", entry.id)
+        assertEquals("direct_reset", entry.kind)
+        assertEquals("stationmaster:sample", entry.ledgerEvent)
+        assertEquals("direct", entry.ledgerKind)
+        assertEquals("ledger", entry.dateBasis)
+        assertEquals("owner", entry.confirmation)
+        assertEquals("confirmed", entry.phase)
+        assertEquals("corroborated", entry.verification)
+        assertEquals(listOf("home", "two", "mirror"), entry.reportedBy)
+        assertEquals(2, entry.independentEvidenceCount)
+        assertTrue(entry.primaryVerified)
+        assertEquals(listOf("https://example.org/reset"), entry.evidenceUrls)
+        assertEquals(880L, entry.publishedAtEpoch)
+        val news = radar.news.single()
+        assertEquals("antigravity", news.provider)
+        assertEquals("official", news.verification)
+        assertEquals("Google", news.sourceName)
+        assertEquals(listOf("google"), news.reportedBy)
+        assertTrue(news.primaryVerified)
+        assertEquals(listOf("https://example.org/notice"), news.evidenceUrls)
+        assertEquals(910L, news.publishedAtEpoch)
+        assertEquals(listOf(10.0, 150.0), radar.ratings.map { it.scale })
+        assertEquals(150.0, radar.ratings.last().score, 0.0)
+        assertEquals("benchmark_iq", radar.ratings.last().metric)
+        assertEquals(listOf("Agent Speed", "Tokrate"), radar.speed.map { it.sourceName })
+        assertEquals(listOf("5m", "24h"), radar.speed.map { it.window })
+        assertEquals(2480, radar.speed.first().samples)
+        assertEquals(2, radar.speed.last().devices)
+        assertTrue(radar.speed.last().lowSample)
+    }
+
+    @Test
+    fun radarLabelsSeparateSourceNamesEvidenceAndResetPhase() {
+        val demo = DemoSnapshotFactory.create().radar
+        val names = demo.sources.associate { it.name to it.displayName }
+        assertEquals("Codex Radar · Codex Reset", reportingSources(names, demo.resetLedger.single().reportedBy))
+        assertEquals("Codex Radar · extra", reportingSources(names, listOf("home", "extra", "home")))
+        assertEquals("OpenAI 官方状态", reportingSources(names, emptyList(), "openai_status", "OpenAI 官方状态"))
+        val labels = mapOf(
+            "official" to "官方确认", "corroborated" to "多源核验 · 2 份证据", "curated" to "站方确认",
+            "community" to "社区消息", "unverified" to "待核验", "conflicted" to "证据冲突",
+        )
+        labels.forEach { (value, label) -> assertEquals(label, radarVerificationLabel(value, 2, false)) }
+        assertEquals("社区消息 · 原帖已验", radarVerificationLabel("community", 1, true))
+        assertEquals("待核验", radarVerificationLabel("unknown", 0, false))
+        val phases = listOf("scheduled", "announced", "in_progress", "observed", "confirmed", "completed", "retracted")
+        assertEquals(listOf("预告", "已公告", "进行中", "已观测", "已确认", "已完成", "已撤回"), phases.map(::radarPhaseLabel))
+    }
+
+    @Test
+    fun radarProviderFilterPrecedesCountsAndLimitsAndRemovesMirroredIncidents() {
+        val demo = DemoSnapshotFactory.create().radar
+        val incident = demo.incidents.single().copy(active = true, resolvedAt = null)
+        val news = demo.news.single()
+        val ledger = demo.resetLedger.single()
+        val radar = demo.copy(
+            incidents = listOf(incident),
+            resetLedger = List(12) { ledger.copy(id = "c$it") } +
+                ledger.copy(id = "ag", provider = "antigravity"),
+            news = List(22) { news.copy(id = "n$it", provider = "codex") } + listOf(
+                news.copy(id = incident.id, importance = "high"),
+                news.copy(id = "important", importance = "high"),
+                news.copy(id = "daily"),
+                news.copy(id = "shared", provider = "both"),
+            ),
+        )
+        val important = RadarFeed(radar, "antigravity", onlyHigh = true)
+        assertEquals(3, important.highCount)
+        assertEquals("ag", important.ledger.single().id)
+        assertEquals("important", important.highNews.single().id)
+        assertEquals(incident, important.incidents.single())
+        assertTrue(important.tracks.isEmpty())
+        assertTrue(important.speed.isEmpty() && important.ratings.isEmpty() && important.normalNews.isEmpty())
+        val all = RadarFeed(radar, "antigravity", onlyHigh = false)
+        assertEquals(important.highCount, all.highCount)
+        assertEquals(listOf("daily", "shared"), all.normalNews.map { it.id })
+        assertEquals("antigravity", all.tracks.single().provider)
+        assertEquals("antigravity", all.speed.single().provider)
+        assertEquals(150.0, all.ratings.single().scale, 0.0)
+        assertEquals(12, RadarFeed(radar, "codex", onlyHigh = true).highCount)
+        assertEquals(15, RadarFeed(radar, "all", onlyHigh = false).highCount)
+    }
+
+    @Test
+    fun recentIncidentPreviewKeepsEveryActiveIncidentAndSortsHistoryNewestFirst() {
+        val demo = DemoSnapshotFactory.create().radar
+        val example = demo.incidents.single()
+        val history = List(8) { example.copy(id = "r$it", startedAtEpoch = 100L + it) }
+        val active = List(5) { example.copy(id = "a$it", active = true, resolvedAt = null, startedAtEpoch = 50L + it) }
+        val radar = demo.copy(incidents = history + active)
+        val feed = RadarFeed(radar, "antigravity", onlyHigh = false)
+        assertEquals(13, feed.incidents.size)
+        assertEquals(active.reversed() + history.reversed().take(3), feed.recentIncidents)
+        assertEquals(5, feed.highCount)
+        assertTrue(RadarFeed(demo, "antigravity", onlyHigh = true).isEmpty)
     }
 
     @Test

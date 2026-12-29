@@ -1,5 +1,12 @@
 # 版本说明
 
+## Mana Moe v1.2.0
+
+- **多源重置雷达**：不再只依赖 `codexradar.com` 一家，补齐了 Codex 与 Antigravity / Gemini 双线情报，共接入 23 个固定公开 HTTPS 来源（涵盖 `geminiradar.com`、`nextreset.org` / `nextreset.net`、`codex-reset.com`、`reset-tracker.com`、`didcodexreset.com` / `agyreset.com`、`resetbell.dev`、`antigravity-resets.com`、`tokrate.dev` 测速，以及 OpenAI、Google Cloud / Workspace 和 Antigravity 官方状态与发布动态）。
+- **真实性交叉核验**：按 11 个独立运营方分组统计独立证据，多家转载同一原帖只计一次；支持按需通过 X 公开 oEmbed 匿名核对白名单官方账号原帖，并直接拒收失效或伪造帖号；明确区分预告、实际到账、重置卡与上游撤回，过滤「未重置」「倒计时」等常见误报；单源超时或异常不影响其余来源刷新与提醒，雷达快照上限 512 KiB。
+- **Windows 电脑伴侣与中继**：版本号统一升至 `1.2.0`；补齐雷达开关代次锁防止关闭/重开竞态提交，统一 ntfy 雷达标题与跨通道序列 ID 去重，桌面端「通知规则 → 重置雷达」支持展开查看来源健康状态与官方服务状态，后台刷新不会覆盖未保存草稿；中继完整透传新字段，继续兼容 v1 快照与高优先级 FCM 过滤。
+- **Android 客户端**：「重置雷达」页支持 Codex / Gemini·AGY 与重要度筛选，新增可展开多源健康矩阵、官方服务状态条、活跃事故卡、实时轨道卡、6 级核验徽章与双源测速/评分独立展示；修复单项额度过期时丢失最新雷达缓存、旧中继覆盖较新局域网雷达状态以及 Gemini 雷达 ntfy 误分类的问题。
+
 ## Mana Moe v1.1.1
 
 - **配对安全升级**：PC 端二维码与配对链接改为 5 分钟内有效、单次即失效的 v2 配对码（`POST /api/v1/pairing/exchange` 按 IP 限流、响应禁缓存，更换访问令牌时旧码立即作废）；离线命令行与 Android 端仍向下兼容 v1 链接。

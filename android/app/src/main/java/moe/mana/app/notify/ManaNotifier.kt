@@ -45,10 +45,10 @@ object ManaNotifier {
             },
             NotificationChannel(
                 CHANNEL_RADAR,
-                "Codex 重要雷达预警",
+                "重置雷达",
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "仅推送重要雷达情报：站方重置台账、发卡补偿与服务故障通报"
+                description = "官方服务事故、经核验的重置与发卡补偿，以及重要社区消息"
             },
         )
         channels.forEach { manager.createNotificationChannel(it) }

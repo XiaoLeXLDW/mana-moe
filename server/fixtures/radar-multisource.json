@@ -1,0 +1,385 @@
+{
+  "home": "<section id=\"quota-reset-status\"><p class=\"qr-updated\"><time datetime=\"2026-12-29T00:12:00Z\"></time></p><article class=\"qr-track\" data-qr-track=\"hard_reset\" data-qr-state=\"completed\"><b class=\"qr-track-headline\">模拟全站额度重置</b><p class=\"qr-confirmation\">站长确认</p><p class=\"qr-track-detail\">测试账户已到账</p></article><article class=\"qr-track\" data-qr-track=\"banked_reset\" data-qr-state=\"in_progress\"><b class=\"qr-track-headline\">模拟补偿重置卡</b><p class=\"qr-track-detail\">待核验</p></article></section>\n<ul><li data-ledger-event=\"stationmaster:2026-12-29-direct-reset\" data-ledger-kind=\"direct\" data-date-basis=\"ledger\"><time datetime=\"2026-12-29\"></time><span class=\"qr-confirm-owner\">站长确认</span><span class=\"qr-ledger-title\">模拟全站额度重置</span><div class=\"qr-ledger-body\"><p>测试账户已到账</p><p class=\"qr-ledger-links\"><a href=\"https://x.com/thsottiaux/status/1000000000000000002?ref=test#example\">完成声明</a><a href=\"https://x.com/thsottiaux/status/1000000000000000003\">预告</a></p></div></li>\n<li data-ledger-event=\"test-card\" data-ledger-kind=\"card\" data-date-basis=\"confirmation\"><time datetime=\"2026-12-25\"></time><span class=\"qr-confirm-official\">官方确认</span><span class=\"qr-ledger-title\">模拟发卡</span></li></ul>",
+  "ratings": {
+    "ok": true,
+    "models": [
+      {
+        "id": "sample-model",
+        "average": 8.8,
+        "count": 8
+      }
+    ]
+  },
+  "speed": {
+    "contract": "deng-speed-public/1",
+    "window": "5m",
+    "items": [
+      {
+        "model": "gpt-sample",
+        "outputTokS": 35.56,
+        "requests": 2480,
+        "devices": 148,
+        "lowSample": false
+      }
+    ]
+  },
+  "geminiradar_ledger": {
+    "schema": "gemini-reset-ledger-view/1",
+    "events": [
+      {
+        "id": "example-gemini",
+        "phase": "announced",
+        "scope": {
+          "zh": "Gemini 额度"
+        },
+        "signals": [
+          {
+            "kind": "announced",
+            "at": "2026-12-28T21:11:06Z",
+            "url": "https://x.com/_mohansolo/status/1000000000000000001",
+            "newsId": "test"
+          }
+        ],
+        "cards": [
+          {
+            "id": "test",
+            "title": "模拟 Gemini 额度重置",
+            "impact": "合成测试数据",
+            "url": "https://x.com/_mohansolo/status/1000000000000000001",
+            "at": "2026-12-28T21:11:06Z"
+          }
+        ],
+        "actualResetAt": null
+      }
+    ]
+  },
+  "geminiradar_home": "<html><!--<script id=\"news-data\">[]</script>--><script>const bogus = '<div id=\"news-data\">';</script><script type=\"application/json\" id=\"news-data\">{\"cards\":[{\"title\":\"普通消息\",\"publishedOn\":\"2026-12-01\",\"source\":{\"url\":\"https://example.org/older\"}},{\"title\":\"模拟额度调整\",\"publishedAt\":\"2026-12-28T21:11:06Z\",\"impact\":\"规则更新\",\"source\":{\"url\":\"https://example.org/latest?ref=news#fragment\"}}]}</script></html>",
+  "geminiradar_iq": {
+    "schema": 1,
+    "round": {
+      "score_max": 150,
+      "graded": 60
+    },
+    "models": [
+      {
+        "id": "gemini-sample",
+        "variants": [
+          {
+            "id": "gemini-sample-high",
+            "score": 149.5
+          }
+        ]
+      }
+    ]
+  },
+  "nextreset_codex": {
+    "schemaVersion": "1.0",
+    "events": [
+      {
+        "eventId": "example-codex",
+        "resetType": "automatic_global",
+        "lifecycle": "confirmed",
+        "confirmedAt": "2026-12-29T00:12:00Z",
+        "sourceUrl": "https://nextreset.org/codex-reset-20261229.txt",
+        "evidence": [
+          {
+            "role": "announcement",
+            "sourceUrl": "https://x.com/thsottiaux/status/1000000000000000002",
+            "publishedAt": "2026-12-28T23:00:00Z"
+          },
+          {
+            "role": "announcement",
+            "sourceUrl": "https://x.com/thsottiaux/status/1000000000000000003",
+            "publishedAt": "2026-12-29T00:58:00Z",
+            "summary": {
+              "en": "Another reset tomorrow"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "nextreset_gemini": {
+    "product": "google_gemini",
+    "data": [
+      {
+        "id": "1000000000000000001",
+        "kind": "reset",
+        "announcedAt": "2026-12-28T21:11:06Z",
+        "author": "_mohansolo",
+        "sourceKind": "x_post",
+        "sourceUrl": "https://x.com/_mohansolo/status/1000000000000000001"
+      }
+    ]
+  },
+  "codex_reset": {
+    "events": [
+      {
+        "id": "sample-receipt",
+        "type": "reset",
+        "announced_at": "2026-12-28T23:32:00Z",
+        "url": "https://x.com/thsottiaux/status/1000000000000000002",
+        "source": "operator-observed",
+        "observed_at": "2026-12-28T23:32:00Z",
+        "observation_result": "reset_observed",
+        "confirmed": true,
+        "preview": false
+      }
+    ]
+  },
+  "reset_tracker": {
+    "schemaVersion": "1.0",
+    "events": [
+      {
+        "provider": "antigravity",
+        "type": "reset",
+        "announcedAt": "2026-12-28T21:11:06Z",
+        "completedAt": null,
+        "source": "https://x.com/_mohansolo/status/1000000000000000001",
+        "originalPosts": [
+          {
+            "url": "https://x.com/_mohansolo/status/1000000000000000001"
+          }
+        ]
+      }
+    ]
+  },
+  "didcodexreset": {
+    "ok": true,
+    "data": {
+      "items": [
+        {
+          "id": "manual:sample",
+          "kind": "reset_completed",
+          "resetType": "global",
+          "announcedAt": "2026-12-29T00:12:00Z",
+          "effectiveAt": "2026-12-29T00:12:00Z",
+          "completedAt": "2026-12-29T00:12:00Z",
+          "fulfillmentOrigin": "manual",
+          "source": {
+            "origin": "operator"
+          }
+        }
+      ]
+    }
+  },
+  "agyreset": {
+    "ok": true,
+    "data": {
+      "items": [
+        {
+          "id": "sample-announcement",
+          "kind": "reset_completed",
+          "resetType": "global",
+          "announcedAt": "2026-12-28T21:11:06Z",
+          "effectiveAt": null,
+          "source": {
+            "origin": "x",
+            "url": "https://x.com/_mohansolo/status/1000000000000000001"
+          }
+        }
+      ]
+    }
+  },
+  "resetbell_codex": {
+    "data": [
+      {
+        "id": "a",
+        "provider": "codex",
+        "operation": "upsert",
+        "version": 1,
+        "changed_at": "2026-12-29T00:12:00Z",
+        "item": {
+          "id": "a",
+          "provider": "codex",
+          "type": "global_reset",
+          "stage": "in_progress",
+          "latestAt": "2026-12-29T00:12:00Z",
+          "notificationSuppressed": false,
+          "timeline": [
+            {
+              "evidence": {
+                "url": "https://x.com/thsottiaux/status/1000000000000000002"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "resetbell_gemini": {
+    "data": [
+      {
+        "id": "b",
+        "provider": "gemini",
+        "operation": "upsert",
+        "version": 1,
+        "changed_at": "2026-12-29T00:12:00Z",
+        "item": {
+          "id": "b",
+          "provider": "gemini",
+          "type": "global_reset",
+          "stage": "in_progress",
+          "latestAt": "2026-12-29T00:12:00Z",
+          "notificationSuppressed": false,
+          "timeline": [
+            {
+              "evidence": {
+                "url": "https://x.com/_mohansolo/status/1000000000000000001"
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "antigravity_resets": {
+    "resets": [
+      {
+        "id": "x-1000000000000000001",
+        "type": "regular",
+        "timestamp": "2026-12-28T21:11:06Z",
+        "url": "https://x.com/_mohansolo/status/1000000000000000001"
+      }
+    ]
+  },
+  "openai_summary": {
+    "components": [
+      {
+        "id": "sample-cli",
+        "name": "CLI",
+        "status": "operational"
+      },
+      {
+        "name": "Other",
+        "status": "major_outage"
+      }
+    ]
+  },
+  "openai_incidents": {
+    "incidents": [
+      {
+        "id": "sample-a",
+        "name": "Extension trouble",
+        "created_at": "2026-12-28T21:11:06Z",
+        "updated_at": "2026-12-29T00:12:00Z",
+        "status": "investigating",
+        "impact": "major",
+        "incident_updates": [
+          {
+            "body": "Checking synthetic reports"
+          }
+        ]
+      },
+      {
+        "id": "sample-b",
+        "name": "Codex test outage",
+        "created_at": "2026-12-29T00:12:00Z",
+        "updated_at": "2026-12-29T00:12:00Z",
+        "status": "investigating",
+        "impact": "minor"
+      },
+      {
+        "id": "sample-c",
+        "name": "Noncodex delivery",
+        "created_at": "2026-12-28T21:11:06Z",
+        "status": "investigating"
+      }
+    ]
+  },
+  "openai_atom": "<feed xmlns=\"http://www.w3.org/2005/Atom\"><entry><id>https://status.openai.com//incidents/sample-a</id><link href=\"https://status.openai.com//incidents/sample-a\"/><title>Extension trouble</title><updated>2026-12-29T00:12:00Z</updated><summary type=\"html\"><![CDATA[<b>Status: Investigating</b><br/><b>Affected components</b><ul><li>VS Code extension (Degraded)</li></ul>]]></summary></entry></feed>",
+  "google_cloud_incidents": [
+    {
+      "id": "sample-cloud",
+      "begin": "2026-12-29T00:12:00Z",
+      "modified": "2026-12-29T00:12:00Z",
+      "affected_products": [
+        {
+          "id": "hZpxrZf6wIdajCN6y30V"
+        }
+      ],
+      "external_desc": "Synthetic service interruption",
+      "severity": "low",
+      "status_impact": "SERVICE_DISRUPTION",
+      "most_recent_update": {
+        "text": "Investigating example reports."
+      }
+    },
+    {
+      "id": "wrong-scope",
+      "begin": "2026-12-29T00:12:00Z",
+      "modified": "2026-12-29T00:12:00Z",
+      "affected_products": [
+        {
+          "id": "npdyhgECDJ6tB66MxXyo"
+        }
+      ],
+      "external_desc": "Synthetic service interruption",
+      "severity": "low",
+      "status_impact": "SERVICE_DISRUPTION",
+      "most_recent_update": {
+        "text": "Investigating example reports."
+      }
+    }
+  ],
+  "google_workspace_incidents": [
+    {
+      "id": "sample-app",
+      "begin": "2026-12-29T00:12:00Z",
+      "modified": "2026-12-29T00:12:00Z",
+      "affected_products": [
+        {
+          "id": "npdyhgECDJ6tB66MxXyo"
+        }
+      ],
+      "external_desc": "Synthetic service interruption",
+      "severity": "low",
+      "status_impact": "SERVICE_DISRUPTION",
+      "most_recent_update": {
+        "text": "Investigating example reports."
+      },
+      "end": "2026-12-29T00:42:00Z"
+    },
+    {
+      "id": "unrelated",
+      "begin": "2026-12-29T00:12:00Z",
+      "modified": "2026-12-29T00:12:00Z",
+      "affected_products": [
+        {
+          "id": "hZpxrZf6wIdajCN6y30V"
+        }
+      ],
+      "external_desc": "Synthetic service interruption",
+      "severity": "low",
+      "status_impact": "SERVICE_DISRUPTION",
+      "most_recent_update": {
+        "text": "Investigating example reports."
+      }
+    }
+  ],
+  "antigravity_releases": {
+    "schemaVersion": 1,
+    "releases": [
+      {
+        "product": "cli",
+        "version": "0.0.1",
+        "date": "2026-12-29",
+        "description": "Fixed quota display bug and quota_bucket usage."
+      }
+    ]
+  },
+  "antigravity_blog": "<rss version=\"2.0\"><channel><item><title>Example Examples</title><category>Examples</category><link>https://antigravity.google/blog/test-examples/</link><pubDate>Tue, 29 Dec 2026 08:00:00 GMT</pubDate><description>Sample entry</description></item><item><title>Example Product</title><category>Product</category><link>https://antigravity.google/blog/test-product/</link><pubDate>Tue, 29 Dec 2026 08:00:00 GMT</pubDate><description>Sample entry</description></item><item><title>Example Model</title><category>Model</category><link>https://antigravity.google/blog/test-model/</link><pubDate>Tue, 29 Dec 2026 08:00:00 GMT</pubDate><description>Sample entry</description></item></channel></rss>",
+  "tokrate_speed": {
+    "schemaVersion": 1,
+    "window": "24h",
+    "models": [
+      {
+        "model": "gemini-sample",
+        "provider": "google",
+        "medianResponseSpeed": 40.4,
+        "responseTurns": 1214,
+        "responseContributors": 14
+      }
+    ]
+  }
+}

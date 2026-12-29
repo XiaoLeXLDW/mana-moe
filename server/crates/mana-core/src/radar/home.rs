@@ -1,35 +1,15 @@
 //! Extract semantic news and ledger markers without rendering HTML or fetching linked content.
-use super::{HOME, Text, classify_radar_importance};
-use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime};
+use super::{Text, beijing, classify_radar_importance, epoch, safe_url, sources, text};
 use reqwest::Url;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-fn beijing_time(s: &str) -> String {
-    let date = DateTime::parse_from_rfc3339(s)
-        .ok()
-        .map(|t| {
-            t.with_timezone(&FixedOffset::east_opt(8 * 3600).unwrap())
-                .naive_local()
-        })
-        .or_else(|| s.replace(' ', "T").parse::<NaiveDateTime>().ok())
-        .or_else(|| s.parse::<NaiveDate>().ok()?.and_hms_opt(0, 0, 0));
-    date.map(|d| d.format("%Y-%m-%d %H:%M").to_string())
-        .unwrap_or_default()
-}
-
-fn safe_url(s: &str) -> Option<String> {
-    let mut url = Url::parse(HOME).ok()?.join(s).ok()?;
-    if !matches!(url.scheme(), "http" | "https")
-        || url.host().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-    {
+fn home_link(s: &str) -> Option<String> {
+    if s.is_empty() || s.len() > 2048 {
         return None;
     }
-    url.set_query(None);
-    url.set_fragment(None);
-    Some(url.into())
+    let url = Url::parse(sources::get("home")?.url).ok()?.join(s).ok()?;
+    safe_url(url.as_str())
 }
 
 fn entity(s: &str) -> Option<char> {
@@ -59,7 +39,7 @@ fn entity(s: &str) -> Option<char> {
     })
 }
 
-fn decoded(mut s: &str) -> impl Iterator<Item = char> + '_ {
+pub(super) fn decoded(mut s: &str) -> impl Iterator<Item = char> + '_ {
     std::iter::from_fn(move || {
         let c = s.chars().next()?;
         s = &s[c.len_utf8()..];
@@ -97,7 +77,16 @@ fn attributes(mut rest: &str) -> HashMap<String, String> {
         }
         if matches!(
             key.as_str(),
-            "id" | "class" | "datetime" | "href" | "data-news-entry" | "data-ledger-event"
+            "id" | "class"
+                | "datetime"
+                | "href"
+                | "data-news-entry"
+                | "data-ledger-event"
+                | "data-ledger-kind"
+                | "data-date-basis"
+                | "data-qr-track"
+                | "data-qr-state"
+                | "type"
         ) {
             attrs.insert(key, decoded(value).collect());
         }
@@ -109,6 +98,7 @@ struct Record {
     depth: usize,
     kind: &'static str,
     item: Value,
+    links_depth: Option<usize>,
     capture: Option<(&'static str, usize, Text)>,
 }
 
@@ -120,26 +110,56 @@ impl Record {
                 .is_some_and(|s| s.split_whitespace().any(|c| c == key))
         };
         let news = self.kind == "news";
-        if tag == "time"
-            && let Some(dt) = attrs.get("datetime").filter(|s| !s.is_empty())
-        {
-            if !news {
-                self.item["date"] = Value::String(dt.chars().take(10).collect());
-            } else if class("news-time") {
-                self.item["published_at"] = beijing_time(dt).into();
+        let track = self.kind == "tracks";
+        if !news && !track {
+            if class("qr-confirm-owner") {
+                self.item["confirmation"] = "owner".into();
+                self.item["observation"] = true.into();
+            } else if class("qr-confirm-official") {
+                // Upstream labels are not proof of an official post.
+                self.item["confirmation"] = "official".into();
             }
         }
-        if tag == "a"
-            && (!news || class("news-source"))
-            && let Some(url) = attrs
-                .get("href")
-                .filter(|s| !s.is_empty())
-                .and_then(|s| safe_url(s))
+        if tag == "time"
+            && !track
+            && let Some(dt) = attrs.get("datetime")
+            && let Some(time) = epoch(dt)
         {
-            self.item["url"] = url.into();
+            if !news && self.item["date"] == "" {
+                self.item["date"] = Value::String(beijing(time).chars().take(10).collect());
+                self.item["published_at_epoch"] = time.into();
+            } else if news && class("news-time") {
+                self.item["published_at"] = beijing(time).into();
+                self.item["published_at_epoch"] = time.into();
+            }
+        }
+        if class("qr-ledger-links") || track && class("qr-sources") {
+            self.links_depth = Some(stack.len());
+        }
+        if tag == "a"
+            && (news && class("news-source") || self.links_depth.is_some())
+            && let Some(url) = attrs.get("href").and_then(|s| home_link(s))
+        {
+            if self.item["url"] == "" {
+                self.item["url"] = url.clone().into();
+            }
+            let links = self.item["evidence_urls"].as_array_mut().unwrap();
+            if links.len() < 32 && !links.iter().any(|link| link == &url) {
+                links.push(url.into());
+            }
         }
         if self.capture.is_none() {
-            let field = if news && class("news-title") || !news && class("qr-ledger-title") {
+            let field = if track {
+                if class("qr-track-headline") {
+                    "headline"
+                } else if class("qr-track-detail") && self.item["detail"] == "" {
+                    "detail"
+                } else if class("qr-confirmation") {
+                    "confirmation"
+                } else {
+                    return;
+                }
+            } else if news && class("news-title") || !news && class("qr-ledger-title") {
                 "title"
             } else if news && class("news-summary") {
                 "summary"
@@ -164,6 +184,10 @@ struct Parser {
     recognized: bool,
     section_depth: Option<usize>,
     has_content: bool,
+    status_depth: Option<usize>,
+    tracks: Vec<Value>,
+    updated: String,
+    item_count: usize,
     news: Vec<Value>,
     ledger: Vec<Value>,
 }
@@ -196,16 +220,48 @@ impl Parser {
             self.recognized = true;
             self.section_depth = Some(self.stack.len());
         }
-        if tag == "li" && self.record.is_none() {
-            let (kind, item) = if attrs.contains_key("data-news-entry") {
+        if attrs.get("id").is_some_and(|s| s == "quota-reset-status") {
+            self.status_depth = Some(self.stack.len());
+        }
+        if self.status_depth.is_some()
+            && tag == "time"
+            && self.record.is_none()
+            && let Some(time) = attrs.get("datetime").and_then(|s| epoch(s))
+        {
+            self.updated = beijing(time);
+        }
+        if self.record.is_none() && matches!(tag, "li" | "article") {
+            let field = |key| attrs.get(key).map(|s| text(s, 128)).unwrap_or_default();
+            let (kind, item) = if tag == "article"
+                && self.status_depth.is_some()
+                && attrs
+                    .get("class")
+                    .is_some_and(|s| s.split_whitespace().any(|s| s == "qr-track"))
+                && matches!(
+                    field("data-qr-track").as_str(),
+                    "hard_reset" | "banked_reset"
+                )
+                && !field("data-qr-state").is_empty()
+            {
+                (
+                    "tracks",
+                    json!({"track":field("data-qr-track"),"state":field("data-qr-state"),
+                    "headline":"","detail":"","url":"","evidence_urls":[]}),
+                )
+            } else if tag == "li" && attrs.contains_key("data-news-entry") {
                 (
                     "news",
-                    json!({"title":"","published_at":"","summary":"","url":""}),
+                    json!({"title":"","published_at":"","summary":"","url":"","evidence_urls":[]}),
                 )
-            } else if attrs.contains_key("data-ledger-event") {
+            } else if tag == "li" && attrs.contains_key("data-ledger-event") {
+                let id = field("data-ledger-event");
+                let kind = field("data-ledger-kind");
                 (
                     "reset_ledger",
-                    json!({"title":"","date":"","detail":"","url":""}),
+                    json!({"title":"","date":"","detail":"","url":"","ledger_event":id,
+                        "ledger_kind":kind, "date_basis":field("data-date-basis"),"evidence_urls":[],
+                        "kind":if kind=="card" {"banked_reset"} else {"direct_reset"},
+                        "phase":"confirmed","curated":true,"observation":id.starts_with("stationmaster:")}),
                 )
             } else {
                 return;
@@ -216,6 +272,7 @@ impl Parser {
                 depth: self.stack.len(),
                 kind,
                 item,
+                links_depth: None,
                 capture: None,
             });
         }
@@ -232,20 +289,57 @@ impl Parser {
         if self.section_depth.is_some_and(|depth| depth > index) {
             self.section_depth = None;
         }
+        if self.status_depth.is_some_and(|depth| depth > index) {
+            self.status_depth = None;
+        }
         let Some(record) = &mut self.record else {
             return;
         };
+        if record.links_depth.is_some_and(|depth| depth > index) {
+            record.links_depth = None;
+        }
         if let Some((field, _, content)) = record.capture.take_if(|(_, depth, _)| *depth > index) {
             record.item[field] = content.value.into();
         }
         if record.depth > index {
             let mut record = self.record.take().unwrap();
+            if record.kind == "tracks" {
+                if record.item["headline"] != "" {
+                    self.item_count += 1;
+                    if self.tracks.len() < 4 {
+                        self.tracks.push(record.item);
+                    }
+                }
+                return;
+            }
+            // Older complete ledger rows omit the headline, but still carry
+            // an event, confirmation, date, kind and an explanatory paragraph.
+            if record.kind == "reset_ledger"
+                && record.item["title"] == ""
+                && record.item["ledger_event"] != ""
+                && record.item["date"] != ""
+                && record.item["confirmation"].is_string()
+                && record.item["detail"] != ""
+                && matches!(record.item["ledger_kind"].as_str(), Some("direct" | "card"))
+            {
+                let subject = if record.item["ledger_kind"] == "card" {
+                    "重置卡"
+                } else {
+                    "额度重置"
+                };
+                record.item["title"] =
+                    format!("{} Codex {subject}", record.item["date"].as_str().unwrap()).into();
+            }
+            if record.item["title"] == "" {
+                return;
+            }
+            self.item_count += 1;
             let target = if record.kind == "news" {
                 &mut self.news
             } else {
                 &mut self.ledger
             };
-            if target.len() < 100 && record.item["title"] != "" {
+            if target.len() < 100 {
                 record.item["importance"] =
                     classify_radar_importance(record.kind, &record.item).into();
                 target.push(record.item);
@@ -254,7 +348,15 @@ impl Parser {
     }
 }
 
-pub(super) fn parse(mut raw: &str) -> Option<Value> {
+pub(super) fn parse(raw: &str) -> Option<Value> {
+    extract(raw, false)
+}
+
+pub(super) fn news_data(raw: &str) -> Option<Value> {
+    extract(raw, true)
+}
+
+fn extract(mut raw: &str, news_data: bool) -> Option<Value> {
     let mut parser = Parser::default();
     while let Some((data, tail)) = raw.split_once('<') {
         if parser.section_depth.is_some() && !data.trim().is_empty() {
@@ -326,6 +428,16 @@ pub(super) fn parse(mut raw: &str) -> Option<Value> {
                 .as_bytes()
                 .windows(close.len())
                 .position(|s| s.eq_ignore_ascii_case(close.as_bytes()))?;
+            if news_data && name == "script" {
+                let attrs = attributes(rest);
+                if attrs.get("id").is_some_and(|s| s == "news-data")
+                    && attrs
+                        .get("type")
+                        .is_none_or(|s| s.eq_ignore_ascii_case("application/json"))
+                {
+                    return serde_json::from_str(&raw[..index]).ok();
+                }
+            }
             raw = &raw[index + close.len()..];
         } else {
             if parser.stack.len() >= 512 {
@@ -364,13 +476,21 @@ pub(super) fn parse(mut raw: &str) -> Option<Value> {
     }
     // An explicitly empty section is valid. A changed or truncated page
     // with no usable records must not replace a known-good snapshot.
-    if !parser.recognized
+    if news_data
+        || !parser.recognized
         || parser.record.is_some()
         || (parser.news.is_empty()
             && parser.ledger.is_empty()
+            && parser.tracks.is_empty()
             && (parser.has_content || parser.section_depth.is_some()))
     {
         return None;
     }
-    Some(json!({"reset_ledger":parser.ledger,"news":parser.news}))
+    for track in &mut parser.tracks {
+        track["updated_at"] = parser.updated.clone().into();
+    }
+    Some(
+        json!({"reset_ledger":parser.ledger,"news":parser.news,"tracks":parser.tracks,
+        "item_count":parser.item_count}),
+    )
 }

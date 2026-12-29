@@ -12,7 +12,8 @@ async function preview(page = 'server', window = {}) {
   const nodes = new Map();
   function get(key) {
     if (!nodes.has(key)) nodes.set(key, {
-      dataset: {}, children: [], addEventListener() {}, focus() {}, setAttribute() {},
+      dataset: {}, children: [], focus() {}, setAttribute() {},
+      addEventListener(type, listener) { this['on' + type] = listener; },
     });
     return nodes.get(key);
   }
@@ -54,6 +55,10 @@ async function preview(page = 'server', window = {}) {
 
 function click(app, action) {
   return app.click({dataset: {action}, closest() {}});
+}
+
+function editField(get, key, field) {
+  return get('#content').oninput({target: {dataset: {key}, closest() {}, ...field}});
 }
 
 test('pairing shares one short-lived code across addresses and refreshes it on demand', async () => {
@@ -200,6 +205,181 @@ test('quiet hours preserve concurrent edits and legacy quota IDs appear once', a
   app.update('rules.excluded_windows', [id.slice(6), id, id]);
   assert.deepEqual([...app.excludedWindows()], [id]);
   assert.ok(!app.exclusions().includes('value="' + id + '"'));
+});
+
+test('Radar shows both services, per-source health and the public request destinations', async () => {
+  const {app, get, rpc} = await preview('rules');
+  const html = get('#content').innerHTML;
+  assert.match(html, /重置雷达/);
+  assert.match(html, /id="radar-live-summary"/);
+  assert.match(html, /全部正常/);
+  assert.match(html, /23\/23 来源正常/);
+  assert.match(html, /Codex · 正常/);
+  assert.match(html, /Gemini · AGY · 正常/);
+  const details = html.match(/<details[^>]*>([\s\S]*?)<\/details>/)[1];
+  assert.match(details, /OpenAI 状态概览[\s\S]*?status\.openai\.com[\s\S]*?>官方<[\s\S]*?>OK</);
+  assert.match(details, /Gemini Radar 台账[\s\S]*?geminiradar\.com[\s\S]*?>社区<[\s\S]*?>OK</);
+  const rust = readFileSync(join(__dirname, '../../mana-core/src/radar/sources.rs'), 'utf8');
+  const privacy = readFileSync(join(__dirname, '../../../../docs/PRIVACY.md'), 'utf8');
+  const {radar} = await rpc('get_overview');
+  const endpoints = {};
+  for (const [, fields] of rust.matchAll(/Source \{([^{}]+)\}/g)) {
+    const source = Object.fromEntries([...fields.matchAll(/(\w+):\s*"([^"]+)"/g)].map(([, key, value]) => [key, value]));
+    if (!source.id) continue;
+    const {id, url, ...metadata} = source;
+    endpoints[id] = url;
+    for (const [key, value] of Object.entries(metadata)) assert.equal(radar.source_meta[id][key], value, id + '.' + key);
+    assert.ok(privacy.includes('| `' + id + '` | ' + source.name + ' | `' + url + '` |'), id);
+    assert.ok(details.includes(url.replaceAll('&', '&amp;')), url);
+  }
+  assert.equal(Object.keys(endpoints).length, 23);
+  assert.equal(new Set(Object.values(endpoints).map(url => new URL(url).host)).size, 16);
+  assert.deepEqual(structuredClone(runInContext('radarEndpoints', app)), endpoints);
+  assert.deepEqual(Object.keys(radar.source_meta).sort(), Object.keys(endpoints).sort());
+  for (const disclosure of [details, privacy]) {
+    assert.ok(disclosure.includes('https://publish.x.com/oembed'));
+    assert.ok(disclosure.includes('omit_script=true'));
+  }
+});
+
+test('Radar distinguishes healthy collection from an official service outage', async () => {
+  const {app, get, rpc} = await preview('rules');
+  const next = await rpc('get_overview');
+  next.radar.service_status.codex = {status: 'outage', label: 'OpenAI Codex 官方状态中断', active_incidents: 2};
+  next.radar.service_status.antigravity = {status: 'unknown', label: 'Google 官方状态未知'};
+  app.window.mockRpc = async () => next;
+  await app.poll();
+  const html = get('#radar-live-summary').innerHTML;
+  assert.match(html, /雷达采集[\s\S]*全部正常[\s\S]*23\/23 来源正常/);
+  assert.match(html, /官方服务[\s\S]*Codex · 中断 \(2\)[\s\S]*Gemini · AGY · 未知/);
+});
+
+test('Radar polling updates only the live summary and preserves unsaved rule inputs', async () => {
+  const {app, get, sent, rpc} = await preview('rules');
+  const content = get('#content');
+  const live = get('#radar-live-summary');
+  get('#radar-live-summary details').open = true;
+  await editField(get, 'rules.quota_drop_step_percent', {type: 'number', valueAsNumber: 7});
+  await editField(get, 'rules.quiet_hours.start', {type: 'time', value: '02:15'});
+  let writes = 0;
+  Object.defineProperty(content, 'innerHTML', {set() { writes++; }});
+
+  const next = await rpc('get_overview');
+  next.radar.status = 'partial_failure';
+  next.radar.source_meta.home.status = 'error';
+  next.radar.service_status.antigravity.status = 'degraded';
+  const original = app.window.mockRpc;
+  app.window.mockRpc = async (method, params) => method === 'get_overview' ? next : original(method, params);
+  await app.poll();
+  assert.match(live.innerHTML, /部分来源异常/);
+  assert.match(live.innerHTML, /22\/23 来源正常/);
+  assert.match(live.innerHTML, /<details open>/);
+  assert.match(live.innerHTML, /Codex Radar[\s\S]*?>异常</);
+  assert.match(live.innerHTML, /Gemini · AGY · 性能下降/);
+  assert.equal(writes, 0);
+  assert.equal(get('#unsaved').textContent, '有未保存的更改');
+  assert.deepEqual(sent('save_config'), []);
+  await click(app, 'save');
+  assert.deepEqual(sent('save_config'), [{rules: {quota_drop_step_percent: 7, quiet_hours: {start: '02:15'}}}]);
+});
+
+test('Radar treats source names, domains and official service text as plain text', async () => {
+  const {app, get, rpc} = await preview('rules');
+  const next = await rpc('get_overview');
+  next.radar.source_meta = {
+    home: {name: '<script>alert("x")</script>', domain: "a&b'<img src=x onerror=alert(1)>", tier: 'official', status: 'ok'},
+    '<svg onload=alert(1)>': {tier: '"><iframe>', status: '"><script>'},
+  };
+  next.radar.service_status = {
+    codex: {label: '"><img src=x onerror=alert(2)>', scope: "'&<script>", status: 'operational'},
+    antigravity: {status: '"><svg onload=alert(3)>'},
+  };
+  app.window.mockRpc = async () => next;
+  await app.refresh();
+  const html = get('#radar-live-summary').innerHTML;
+  assert.match(html, /&lt;script&gt;alert\(&quot;x&quot;\)&lt;\/script&gt;/);
+  assert.match(html, /a&amp;b&#39;&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /&lt;svg onload=alert\(1\)&gt;/);
+  assert.match(html, /&quot;&gt;&lt;img src=x onerror=alert\(2\)&gt;/);
+  assert.match(html, /&#39;&amp;&lt;script&gt;/);
+  assert.doesNotMatch(html, /<(?:script|img|svg|iframe)\b|\s(?:onerror|onload)=["']/i);
+});
+
+test('Radar collection and alerts save independent patches in both directions', async () => {
+  const {app, get, rpc, sent} = await preview('rules');
+  const toggle = async (key, checked) => {
+    assert.ok(get('#content').innerHTML.includes('data-key="' + key + '"'));
+    await editField(get, key, {type: 'checkbox', checked});
+    await click(app, 'save');
+  };
+  await toggle('rules.radar_notifications_enabled', false);
+  assert.equal((await rpc('get_overview')).radar.status, 'ok');
+  await toggle('radar.enabled', false);
+  assert.match(get('#radar-live-summary').innerHTML, /已关闭/);
+  assert.match(get('#radar-live-summary').innerHTML, /未开启/);
+  assert.doesNotMatch(get('#radar-live-summary').innerHTML, /来源正常/);
+  const disabled = (await rpc('get_overview')).radar;
+  for (const provider of ['codex', 'antigravity']) {
+    assert.equal(disabled.service_status[provider].status, 'unknown');
+    assert.equal(disabled.service_status[provider].observed_at, null);
+  }
+  await toggle('rules.radar_notifications_enabled', true);
+  assert.equal((await rpc('get_overview')).radar.status, 'disabled');
+  await toggle('radar.enabled', true);
+  assert.match(get('#radar-live-summary').innerHTML, /全部正常/);
+  assert.deepEqual(sent('save_config'), [
+    {rules: {radar_notifications_enabled: false}}, {radar: {enabled: false}},
+    {rules: {radar_notifications_enabled: true}}, {radar: {enabled: true}},
+  ]);
+});
+
+test('Radar preview keeps the three legacy keys and attributes the new data to registered sources', async () => {
+  const {rpc} = await preview('rules');
+  const {radar} = await rpc('get_overview');
+  assert.deepEqual(Object.keys(radar.sources).sort(), ['home', 'ratings', 'speed']);
+  for (const key of ['tracks', 'incidents', 'reset_ledger', 'news', 'ratings', 'speed']) {
+    assert.ok(radar[key]?.length, key);
+    for (const item of radar[key]) {
+      assert.ok(['codex', 'antigravity'].includes(item.provider));
+      if (item.source === 'openai_status') assert.equal(item.source_name, 'OpenAI 官方状态');
+      else if (key !== 'tracks') assert.equal(item.source_name, radar.source_meta[item.source].name);
+      for (const source of item.reported_by ?? []) assert.ok(radar.source_meta[source], source);
+    }
+  }
+  assert.deepEqual([...radar.incidents[0].reported_by], ['openai_incidents', 'openai_atom']);
+  assert.equal(radar.incidents[0].kind, 'incident');
+  assert.ok(Number.isInteger(radar.incidents[0].updated_at_epoch));
+  const home = radar.reset_ledger.find(item => item.source === 'home');
+  assert.equal(home.ledger_kind, 'direct');
+  assert.equal(home.confirmation, 'owner');
+  for (const item of [...radar.reset_ledger, ...radar.news]) assert.equal(item.url, item.evidence_urls[0]);
+  assert.ok(radar.reset_ledger.some(item => item.verification === 'corroborated' && item.independent_evidence_count >= 2));
+  assert.ok(radar.ratings.some(item => item.metric === 'benchmark_iq'));
+  assert.ok(radar.speed.some(item => item.source === 'tokrate_speed' && item.window === '24h'));
+});
+
+test('Radar distinguishes the first sync from a failed poll on a legacy v1 snapshot', async () => {
+  const {app, get, rpc} = await preview('rules');
+  const next = await rpc('get_overview');
+  const sources = {home: {status: 'unavailable'}, ratings: {status: 'unavailable'}, speed: {status: 'unavailable'}};
+  next.radar = {status: 'unavailable', sources};
+  app.window.mockRpc = async () => structuredClone(next);
+  await app.refresh();
+  const live = get('#radar-live-summary');
+  assert.match(live.innerHTML, /等待首轮同步/);
+  assert.equal(live.innerHTML.match(/>待采集</g).length, 3);
+  assert.doesNotMatch(live.innerHTML, /未开启/);
+  assert.doesNotMatch(live.innerHTML, /Codex · 正常|Gemini · AGY · 正常|部分来源异常/);
+  next.radar.status = 'partial_failure';
+  for (const source of Object.values(sources)) source.status = 'error';
+  await app.refresh();
+  assert.match(live.innerHTML, /部分来源异常/);
+  assert.match(live.innerHTML, /0\/3 来源正常/);
+  assert.match(live.innerHTML, /Codex Radar 评分[\s\S]*?codexradar\.com[\s\S]*?>异常</);
+  assert.match(live.innerHTML, /Agent Speed[\s\S]*?speed-api\.codexradar\.com[\s\S]*?>异常</);
+  sources.home.stale = true;
+  await app.refresh();
+  assert.match(live.innerHTML, /Codex Radar[\s\S]*?>已过期</);
 });
 
 test('stale refreshes and log failures leave the latest service status intact', async () => {

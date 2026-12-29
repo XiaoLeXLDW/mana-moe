@@ -23,6 +23,69 @@ fn empty_baseline_survives_restart_and_dispatches_first_reminder() {
     assert_eq!(state.post("relay/push", &push, 2).unwrap().events, [first]);
 }
 
+#[test]
+fn multi_source_radar_survives_restart_and_only_high_priority_events_reach_fcm() {
+    let mut state = State::new(json!({}), true);
+    let event = |id, priority, time| {
+        json!({"event_id":id,"provider":"radar","kind":"news","title":"Radar · 服务状态",
+            "priority":priority,"created_at":time})
+    };
+    let history = event("history", 4, 1);
+    let baseline = json!({"snapshot":{"recent_events":[history]}});
+    assert!(
+        state
+            .post("relay/push", &baseline, 1)
+            .unwrap()
+            .events
+            .is_empty()
+    );
+
+    let radar = json!({
+        "status":"partial_failure","updated_at":5,
+        "sources":{"home":{"status":"error"},"ratings":{"status":"ok"},"speed":{"status":"ok"}},
+        "source_meta":{
+            "home":{"provider":"codex","operator_group":"radar_network","status":"error","stale":true},
+            "geminiradar_ledger":{"provider":"antigravity","tier":"community","item_count":1},
+            "openai_incidents":{"provider":"codex","tier":"official","status":"ok"}
+        },
+        "service_status":{"codex":{"status":"degraded","active_incidents":1},
+            "antigravity":{"status":"operational","active_incidents":0}},
+        "tracks":[{"id":"codex:hard_reset","reported_by":["home","codex_reset"]}],
+        "incidents":[{"id":"openai:test","verification":"official","active":true}],
+        "reset_ledger":[{"id":"reset","provider":"antigravity","verification":"corroborated",
+            "reported_by":["geminiradar_ledger","agyreset"],"independent_evidence_count":2,
+            "primary_verified":false,"evidence_urls":["https://example.invalid/reset"]}],
+        "news":[{"id":"news","kind":"release","source":"antigravity_releases","published_at_epoch":4}],
+        "ratings":[{"model":"example","metric":"benchmark_iq","scale":150}],
+        "speed":[{"model":"example","source":"tokrate_speed","samples":123,"devices":7,"low_sample":false}]
+    });
+    let low = event("low", 3, 2);
+    let high = event("high", 4, 3);
+    let urgent = event("urgent", 5, 4);
+    let missing = json!({"event_id":"missing","provider":"radar","title":"Radar","created_at":5});
+    let push = json!({"snapshot":{"schema_version":1,"daemon":{"status":"running"},"radar":radar,
+        "recent_events":[missing,urgent,high,low,history]}});
+    let batch = state.post("relay/push", &push, 5).unwrap().events;
+    assert_eq!(batch, [high, urgent]);
+    let mut restored = State::new(state.persisted(), true);
+    assert_eq!(restored.next_batch(), batch);
+    assert_eq!(restored.get("snapshot", 0, 0, 6).unwrap(), push["snapshot"]);
+    let offline = restored.get("snapshot", 0, 0, 100).unwrap();
+    assert_eq!(offline["daemon"]["status"], "pc_offline");
+    assert_eq!(offline["radar"], radar);
+    assert_eq!(offline["recent_events"], push["snapshot"]["recent_events"]);
+    restored
+        .finish_delivery(&batch, &fcm::Delivery::default())
+        .unwrap();
+    assert!(
+        restored
+            .post("relay/push", &push, 101)
+            .unwrap()
+            .events
+            .is_empty()
+    );
+}
+
 #[tokio::test]
 async fn nine_events_survive_batch_limit_restart_and_missing_snapshot() {
     let dir = directory();

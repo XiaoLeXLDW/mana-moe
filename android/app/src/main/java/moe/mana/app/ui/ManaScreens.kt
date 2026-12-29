@@ -12,6 +12,7 @@ import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -52,6 +53,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +74,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -94,6 +98,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import moe.mana.app.BuildConfig
 import moe.mana.app.R
+import moe.mana.app.data.RADAR_ONLY_SOURCE
 import moe.mana.app.data.TimeFormatters
 import moe.mana.app.data.isCleartextLan
 import moe.mana.app.glass.ManaLiquidBottomBar
@@ -106,6 +111,11 @@ import moe.mana.app.model.ManualCalibrationRequest
 import moe.mana.app.model.NtfyMode
 import moe.mana.app.model.QuotaSeverity
 import moe.mana.app.model.QuotaWindow
+import moe.mana.app.model.RadarIncidentItem
+import moe.mana.app.model.RadarNewsItem
+import moe.mana.app.model.RadarSnapshot
+import moe.mana.app.model.RadarTrackItem
+import moe.mana.app.model.isSafeHttpsUrl
 import moe.mana.app.notify.ManaNotifier
 import moe.mana.app.ui.theme.LocalCardBackdrop
 import moe.mana.app.ui.theme.LocalManaPalette
@@ -1077,29 +1087,55 @@ private fun CreditsTab(state: ManaUiState) {
     }
 }
 
+internal class RadarFeed(radar: RadarSnapshot, private val provider: String, onlyHigh: Boolean) {
+    private fun matches(value: String) = provider == "all" || value == provider || value == "both"
+
+    private val allIncidents = radar.incidents.filter { matches(it.provider) }
+        .sortedWith(compareByDescending<RadarIncidentItem> { it.active }.thenByDescending { it.startedAtEpoch })
+    private val incidentIds = allIncidents.mapNotNull { it.id.ifBlank { null } }.toSet()
+    private val active = allIncidents.filter { it.active && it.verification == "official" }
+    val incidents = if (onlyHigh) active else allIncidents
+    val recentIncidents = incidents.take(incidents.count { it.active } + 3)
+    // Tracks summarize the ledger, including previews. Only count and display individual alerts in high mode.
+    val tracks = if (onlyHigh) emptyList() else radar.tracks.filter { matches(it.provider) }
+    val ledger = radar.resetLedger.filter { matches(it.provider) && (!onlyHigh || it.isHighImportance) }
+    private val news = radar.news.filter { matches(it.provider) && it.id !in incidentIds }
+    val highNews = news.filter { it.isHighImportance }
+    val highCount = active.size + ledger.count { it.isHighImportance } + highNews.size
+    val normalNews = if (onlyHigh) emptyList() else news.filterNot { it.isHighImportance }
+    val speed = if (onlyHigh) emptyList() else radar.speed.filter { matches(it.provider) }
+        .groupBy { it.source.ifBlank { it.sourceName } to it.window }.values.flatMap { it.take(6) }
+    val ratings = if (onlyHigh) emptyList() else radar.ratings.filter { matches(it.provider) }
+        .groupBy { it.source.ifBlank { it.sourceName } }.values.flatMap { it.take(6) }
+    val isEmpty = incidents.isEmpty() && tracks.isEmpty() && ledger.isEmpty() && highNews.isEmpty() &&
+        normalNews.isEmpty() && speed.isEmpty() && ratings.isEmpty()
+}
+
 @Composable
 private fun RadarTab(state: ManaUiState) {
     val p = LocalManaPalette.current
-    val context = LocalContext.current
     val radar = state.snapshot.radar
     if (radar.status == "disabled") {
-        Text(
-            text = "Radar 未开启（可在电脑端「通知规则 → 雷达」开启）",
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .manaGlassCard()
-                .padding(20.dp),
-            color = p.textSecondary,
-            fontSize = 14.sp,
-        )
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+                .manaGlassCard().padding(20.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("重置雷达未开启", color = p.textPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text(
+                "在电脑端的「通知规则 → 重置雷达」开启后，这里会同步 Codex 和 Gemini 的重置动态与官方服务状态。",
+                color = p.textSecondary, fontSize = 13.sp,
+            )
+        }
         return
     }
-    var onlyHigh by remember { mutableStateOf(false) }
 
-    val highNews = radar.news.filter { it.isHighImportance }
-    val normalNews = radar.news.filterNot { it.isHighImportance }
-    val highCount = radar.resetLedger.size + highNews.size
+    var provider by rememberSaveable { mutableStateOf("all") }
+    var onlyHigh by rememberSaveable { mutableStateOf(false) }
+    var showHistory by rememberSaveable(provider, onlyHigh) { mutableStateOf(false) }
+    val feed = remember(radar, provider, onlyHigh) { RadarFeed(radar, provider, onlyHigh) }
+    val names = remember(radar.sources) { radar.sources.associate { it.name to it.displayName } }
+    val cached = state.snapshot.isOffline && state.syncSourceLabel != RADAR_ONLY_SOURCE
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -1107,262 +1143,455 @@ private fun RadarTab(state: ManaUiState) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
+            Column {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("all", "codex", "antigravity").forEach { key ->
+                        RadarFilter(if (key == "all") "全部" else radarProviderLabel(key), provider == key) { provider = key }
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    RadarFilter("全部情报", !onlyHigh) { onlyHigh = false }
+                    RadarFilter("仅看重要 (${feed.highCount})", onlyHigh) { onlyHigh = true }
+                }
+            }
+        }
+        item { RadarHealthCard(radar, state.nowEpochSeconds, cached) }
+
+        if (feed.incidents.isNotEmpty()) {
+            item { RadarSection("官方服务事故") }
+            items(if (showHistory) feed.incidents else feed.recentIncidents) { incident -> RadarIncidentCard(incident, names) }
+            val older = feed.incidents.size - feed.recentIncidents.size
+            if (older > 0) item {
+                TextButton(onClick = { showHistory = !showHistory }) {
+                    Text(if (showHistory) "收起历史事故" else "另有 $older 条历史事故 · 展开", color = p.textPrimary)
+                }
+            }
+        }
+        if (feed.tracks.isNotEmpty()) {
+            item { RadarSection("实时重置动态") }
+            items(feed.tracks) { track -> RadarTrackCard(track, names) }
+        }
+        if (feed.ledger.isNotEmpty()) {
+            item { RadarSection("重置台账") }
+            items(if (onlyHigh) feed.ledger else feed.ledger.take(10)) { entry ->
+                RadarEntryCard(
+                    provider = entry.provider, title = entry.title, detail = entry.detail,
+                    time = entry.publishedAt.ifBlank { entry.date },
+                    url = entry.url.takeIf(::isSafeHttpsUrl) ?: entry.evidenceUrls.firstOrNull().orEmpty(),
+                    sources = reportingSources(names, entry.reportedBy, entry.source, entry.sourceName),
+                    elevated = entry.isHighImportance,
+                ) {
+                    RadarKindBadge(entry.kind, entry.phase)
+                    VerificationBadge(entry.verification, entry.independentEvidenceCount, entry.primaryVerified)
+                }
+            }
+        }
+        if (feed.highNews.isNotEmpty()) {
+            item { RadarSection("重要情报") }
+            items(if (onlyHigh) feed.highNews else feed.highNews.take(10)) { news -> RadarNewsCard(news, names) }
+        }
+        if (feed.speed.isNotEmpty() || feed.ratings.isNotEmpty()) {
+            item { RadarMetricsCard(feed, names) }
+        }
+        if (feed.normalNews.isNotEmpty()) {
+            item { RadarSection("日常资讯 · 静默收录 (${feed.normalNews.size})") }
+            items(feed.normalNews.take(20)) { news -> RadarNewsCard(news, names) }
+        }
+        if (feed.isEmpty) {
+            item {
+                Text(
+                    when {
+                        radar.status == "unavailable" -> "等待电脑端首次采集雷达数据"
+                        onlyHigh -> "当前筛选下暂无重要情报"
+                        else -> "当前筛选下暂无雷达情报"
+                    },
+                    modifier = Modifier.fillMaxWidth().manaGlassCard().padding(18.dp),
+                    color = p.textSecondary, fontSize = 13.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarFilter(label: String, selected: Boolean, onClick: () -> Unit) {
+    val p = LocalManaPalette.current
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        colors = FilterChipDefaults.filterChipColors(
+            labelColor = p.textSecondary,
+            selectedContainerColor = p.manaCyan.copy(alpha = 0.18f),
+            selectedLabelColor = p.textPrimary,
+        ),
+        label = { Text(label, fontSize = 12.sp) },
+    )
+}
+
+@Composable
+private fun RadarSection(title: String) {
+    Text(title, color = LocalManaPalette.current.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+}
+
+@Composable
+private fun RadarBadge(text: String, tint: Color) {
+    val p = LocalManaPalette.current
+    Text(
+        text, color = if (p.isDark) tint else lerp(tint, p.textPrimary, 0.42f),
+        fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.background(tint.copy(alpha = 0.14f), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    )
+}
+
+private fun radarProviderLabel(provider: String) = when (provider) {
+    "codex" -> "Codex"
+    "antigravity" -> "Gemini · AGY"
+    "both" -> "Codex / Gemini"
+    "general" -> "综合"
+    else -> provider
+}
+
+@Composable
+private fun RadarHealthCard(radar: RadarSnapshot, now: Long, cached: Boolean) {
+    val p = LocalManaPalette.current
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val healthy = radar.sources.count { it.status == "ok" && !it.stale }
+    val pending = radar.sources.count { it.status == "unavailable" && !it.stale }
+    val warnings = radar.sources.size - healthy - pending
+    val statusLabel = when {
+        radar.status == "unavailable" -> "等待首次同步"
+        cached -> "离线缓存"
+        radar.status == "partial_failure" && healthy == 0 -> "来源异常"
+        radar.status == "partial_failure" || warnings > 0 -> "部分来源异常"
+        radar.status == "ok" -> "同步正常"
+        else -> "状态未知"
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().manaGlassCard(elevated = true).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "重置雷达 · $statusLabel", color = p.textPrimary, fontSize = 16.sp,
+                fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f),
+            )
+            Text(TimeFormatters.formatRelativeAge(radar.updatedAt, now), color = p.textSecondary, fontSize = 12.sp)
+        }
+        if (radar.sources.isNotEmpty()) {
+            val action = if (expanded) "收起来源" else "展开来源"
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.chipBg)
+                    .clickable(onClickLabel = action) { expanded = !expanded }
+                    .padding(horizontal = 10.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                FilterChip(
-                    selected = !onlyHigh,
-                    onClick = { onlyHigh = false },
-                    label = { Text("全部雷达", fontSize = 12.sp) },
+                val tint = when {
+                    warnings > 0 -> p.warnAmber
+                    pending > 0 || cached -> p.textSecondary
+                    else -> p.codexGreen
+                }
+                Text("●", color = tint, fontSize = 11.sp)
+                Text(
+                    buildString {
+                        if (cached) append("上次 ")
+                        append("$healthy/${radar.sources.size} 来源正常")
+                        if (warnings > 0) append(" · $warnings 个异常")
+                        if (pending > 0) append(" · $pending 个待采集")
+                    },
+                    color = p.textPrimary, fontSize = 12.sp, modifier = Modifier.weight(1f),
                 )
-                FilterChip(
-                    selected = onlyHigh,
-                    onClick = { onlyHigh = true },
-                    label = { Text("仅看重要 ($highCount)", fontSize = 12.sp) },
-                )
+                Text(action, fontSize = 12.sp, color = p.textSecondary)
+            }
+            if (expanded) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    radar.sources.forEach { source ->
+                        val tier = if (source.tier == "official") "官方" else "社区"
+                        val (status, tint) = when {
+                            source.stale -> "异常 · 已过期" to p.warnAmber
+                            source.status == "ok" -> "OK" to p.codexGreen
+                            source.status == "unavailable" -> "待采集" to p.textSecondary
+                            else -> "异常" to p.warnAmber
+                        }
+                        RadarBadge("${source.displayName} · $tier · $status", tint)
+                    }
+                }
             }
         }
-
-        item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .manaGlassCard()
-                    .padding(14.dp)
+        if (radar.serviceStatus.isNotEmpty()) {
+            Text(if (cached) "上次官方服务状态" else "官方服务状态", color = p.textSecondary, fontSize = 12.sp)
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Codex Radar · ${if (radar.status == "ok") "同步正常" else radar.status}",
-                        color = p.textPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = TimeFormatters.formatRelativeAge(radar.updatedAt, state.nowEpochSeconds),
-                        color = p.textSecondary,
-                        fontSize = 11.sp,
-                    )
-                }
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    radar.sources.forEach { src ->
-                        val ok = src.status == "ok"
-                        val tint = if (ok) p.codexGreen else p.warnAmber
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(tint.copy(alpha = 0.14f))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "${src.name}: ${if (ok) "OK" else src.status}",
-                                color = tint,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Medium,
-                            )
-                        }
+                radar.serviceStatus.forEach { service ->
+                    val (label, tint) = when (service.status) {
+                        "operational" -> "正常" to p.codexGreen
+                        "degraded" -> "部分异常" to p.warnAmber
+                        "outage" -> "服务中断" to p.critRed
+                        else -> "未知" to p.textSecondary
                     }
+                    val count = if (service.activeIncidents > 0) " (${service.activeIncidents})" else ""
+                    RadarBadge("${radarProviderLabel(service.provider)} · $label$count", tint)
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "仅「重要」情报（重置台账、发卡补偿、服务故障）会发通知；普通资讯静默收录在此。",
-                    color = p.textSecondary,
-                    fontSize = 11.sp,
-                )
+            }
+            if (expanded) {
+                radar.serviceStatus.forEach { service ->
+                    val label = service.label.ifBlank { radarProviderLabel(service.provider) }
+                    val scope = service.scope.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                    Text(label + scope, color = p.textSecondary, fontSize = 12.sp)
+                }
             }
         }
+    }
+}
 
-        if (radar.resetLedger.isNotEmpty() || highNews.isNotEmpty()) {
-            item {
-                Text(
-                    text = "重要情报与站方台账 ($highCount)",
-                    color = p.geminiGold,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            items(radar.resetLedger.take(10)) { item ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .manaGlassCard(radiusDp = 20, elevated = true)
-                        .clickable(enabled = item.url.startsWith("https://")) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(item.url))) }
-                        }
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.geminiGold.copy(alpha = 0.20f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text("重要 · 重置台账", color = p.geminiGold, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        if (item.date.isNotBlank()) {
-                            Text(item.date, color = p.textSecondary, fontSize = 11.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(item.title, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    if (item.detail.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(item.detail, color = p.textSecondary, fontSize = 12.sp)
-                    }
-                }
-            }
-            items(highNews.take(10)) { news ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .manaGlassCard(radiusDp = 20, elevated = true)
-                        .clickable(enabled = news.url.startsWith("https://")) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(news.url))) }
-                        }
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.warnAmber.copy(alpha = 0.20f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text("重要情报", color = p.warnAmber, fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        }
-                        if (news.publishedAt.isNotBlank()) {
-                            Text(news.publishedAt, color = p.textSecondary, fontSize = 11.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(news.title, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    if (news.summary.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(news.summary, color = p.textSecondary, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                }
-            }
-        } else if (onlyHigh) {
-            item {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .manaGlassCard()
-                        .padding(20.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("当前暂无高优先级雷达情报", color = p.textSecondary, fontSize = 13.sp)
-                }
-            }
-        }
+internal fun radarVerificationLabel(verification: String, evidence: Int, primaryVerified: Boolean): String {
+    val label = when (verification) {
+        "official" -> "官方确认"
+        "corroborated" -> if (evidence >= 2) "多源核验 · $evidence 份证据" else "多源核验"
+        "curated" -> "站方确认"
+        "community" -> "社区消息"
+        "conflicted" -> "证据冲突"
+        else -> "待核验"
+    }
+    return if (primaryVerified) "$label · 原帖已验" else label
+}
 
-        if (!onlyHigh && (radar.speed.isNotEmpty() || radar.ratings.isNotEmpty())) {
-            item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .manaGlassCard()
-                        .padding(16.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Speed, contentDescription = null, tint = p.manaCyan, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("社区均速与模型评分", color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    radar.speed.take(6).forEach { sp ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 3.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text(sp.model, color = p.textPrimary, fontSize = 13.sp)
-                            Text("${sp.tokensPerSecond} tok/s (${sp.window})", color = p.manaCyan, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                    if (radar.ratings.isNotEmpty()) {
-                        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp), color = p.chipBg)
-                        radar.ratings.take(6).forEach { rt ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 3.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(rt.model, color = p.textPrimary, fontSize = 13.sp)
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Rounded.Star, contentDescription = null, tint = p.geminiGold, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(3.dp))
-                                    Text("${rt.score} (${rt.sampleCount})", color = p.geminiGold, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+@Composable
+private fun VerificationBadge(verification: String, evidence: Int = 0, primaryVerified: Boolean = false) {
+    val p = LocalManaPalette.current
+    val tint = when (verification) {
+        "official" -> p.codexGreen
+        "corroborated" -> p.manaCyan
+        "curated" -> p.geminiGold
+        "community" -> p.textSecondary
+        "conflicted" -> p.critRed
+        else -> p.warnAmber
+    }
+    RadarBadge(radarVerificationLabel(verification, evidence, primaryVerified), tint)
+}
 
-        if (!onlyHigh && normalNews.isNotEmpty()) {
-            item {
-                Text(
-                    text = "日常雷达资讯（静默收录 · ${normalNews.size}）",
-                    color = p.textSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            items(normalNews.take(20)) { news ->
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .manaGlassCard(radiusDp = 18)
-                        .clickable(enabled = news.url.startsWith("https://")) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(news.url))) }
-                        }
-                        .padding(14.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(p.manaCyan.copy(alpha = 0.14f))
-                                .padding(horizontal = 7.dp, vertical = 2.dp)
-                        ) {
-                            Text("资讯", color = p.manaCyan, fontSize = 10.sp, fontWeight = FontWeight.SemiBold)
-                        }
-                        if (news.publishedAt.isNotBlank()) {
-                            Text(news.publishedAt, color = p.textSecondary, fontSize = 11.sp)
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Text(news.title, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    if (news.summary.isNotBlank()) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(news.summary, color = p.textSecondary, fontSize = 12.sp, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                    }
-                }
+private fun radarKindLabel(kind: String) = when (kind) {
+    "direct_reset", "hard_reset" -> "直接重置"
+    "banked_reset", "reset_card", "card" -> "重置卡"
+    "scheduled", "preview", "forecast" -> "预告"
+    "credit_grant" -> "赠金"
+    "quota_policy" -> "规则变更"
+    "incident" -> "服务事故"
+    "release" -> "版本发布"
+    "news" -> "资讯"
+    else -> "重置台账"
+}
+
+internal fun radarPhaseLabel(phase: String) = when (phase) {
+    "completed" -> "已完成"
+    "confirmed" -> "已确认"
+    "observed" -> "已观测"
+    "in_progress" -> "进行中"
+    "announced" -> "已公告"
+    "scheduled", "preview" -> "预告"
+    "retracted" -> "已撤回"
+    "resolved" -> "已恢复"
+    else -> null
+}
+
+@Composable
+private fun RadarKindBadge(kind: String, phase: String) {
+    val p = LocalManaPalette.current
+    val label = radarKindLabel(kind)
+    RadarBadge(label, if (kind == "news" || kind == "release") p.manaCyan else p.geminiGold)
+    val state = radarPhaseLabel(phase)
+    if (state != null && label != state && !(phase == "announced" && (kind == "news" || kind == "release"))) {
+        RadarBadge(state, when (phase) {
+            "retracted" -> p.critRed
+            "scheduled", "preview" -> p.warnAmber
+            else -> p.manaCyan
+        })
+    }
+}
+
+internal fun reportingSources(
+    names: Map<String, String>,
+    reportedBy: List<String>,
+    source: String = "",
+    sourceName: String = "",
+): String {
+    if (reportedBy.isEmpty()) return sourceName.ifBlank { names[source] ?: source }
+    return reportedBy.map { id ->
+        if (id == source && sourceName.isNotBlank()) sourceName else names[id] ?: id
+    }.distinct().joinToString(" · ")
+}
+
+@Composable
+private fun RadarEntryCard(
+    provider: String,
+    title: String,
+    detail: String,
+    time: String,
+    url: String,
+    sources: String,
+    elevated: Boolean,
+    tint: Color = Color.Transparent,
+    linkLabel: String = "查看原文",
+    badges: @Composable () -> Unit,
+) {
+    val p = LocalManaPalette.current
+    val context = LocalContext.current
+    val link = remember(url) {
+        url.takeIf(::isSafeHttpsUrl)?.let { Uri.parse(it).normalizeScheme() }
+            ?.takeIf { it.scheme == "https" && !it.host.isNullOrBlank() && it.userInfo == null }
+    }
+    val openLink = if (link == null) Modifier else Modifier.clickable(onClickLabel = linkLabel) {
+        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, link)) }
+    }
+    Column(
+        modifier = Modifier.fillMaxWidth().manaGlassCard(radiusDp = 18, elevated = elevated)
+            .clip(RoundedCornerShape(18.dp)).background(tint).then(openLink).padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            RadarBadge(radarProviderLabel(provider), when (provider) {
+                "codex" -> p.codexGreen
+                "antigravity" -> p.geminiGold
+                else -> p.manaCyan
+            })
+            badges()
+        }
+        if (title.isNotBlank()) Text(title, color = p.textPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        if (detail.isNotBlank()) {
+            Text(detail, color = p.textSecondary, fontSize = 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        }
+        if (sources.isNotBlank()) Text("来源：$sources", color = p.textSecondary, fontSize = 12.sp)
+        if (time.isNotBlank() || link != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(time, color = p.textSecondary, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                if (link != null) Text("$linkLabel ↗", color = p.manaCyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+@Composable
+private fun RadarIncidentCard(incident: RadarIncidentItem, names: Map<String, String>) {
+    val p = LocalManaPalette.current
+    val accent = if (incident.active) p.critRed else p.warnAmber
+    val impact = when (incident.impact) {
+        "critical", "SERVICE_OUTAGE" -> "影响严重"
+        "major", "high", "SERVICE_DISRUPTION" -> "较大影响"
+        "minor", "low" -> "轻微影响"
+        "none" -> "无影响"
+        else -> incident.impact.ifBlank { "影响待确认" }
+    }
+    val status = when {
+        incident.active -> "处理中"
+        incident.status == "resolved" || incident.resolvedAt != null -> "已恢复"
+        else -> "状态未知"
+    }
+    val time = buildList {
+        val start = incident.startedAt.ifBlank { incident.startedAtEpoch?.let(TimeFormatters::formatAbsoluteTime).orEmpty() }
+        if (start.isNotBlank()) add("$start 开始")
+        if (!incident.resolvedAt.isNullOrBlank()) add("${incident.resolvedAt} 恢复")
+        else {
+            val update = incident.updatedAt.ifBlank { incident.updatedAtEpoch?.let(TimeFormatters::formatAbsoluteTime).orEmpty() }
+            if (update.isNotBlank()) add("$update 更新")
+        }
+    }.joinToString(" · ")
+    RadarEntryCard(
+        provider = incident.provider, title = incident.title, detail = incident.summary, time = time,
+        url = incident.url, sources = reportingSources(names, incident.reportedBy, incident.source, incident.sourceName),
+        elevated = true, tint = accent.copy(alpha = 0.08f), linkLabel = "官方状态",
+    ) {
+        VerificationBadge(incident.verification)
+        RadarBadge(status, accent)
+        RadarBadge(impact, accent)
+    }
+}
+
+@Composable
+private fun RadarTrackCard(track: RadarTrackItem, names: Map<String, String>) {
+    val p = LocalManaPalette.current
+    val state = radarPhaseLabel(track.state) ?: "待更新"
+    RadarEntryCard(
+        provider = track.provider, title = track.headline, detail = track.detail, time = track.updatedAt,
+        url = track.url, sources = reportingSources(names, track.reportedBy), elevated = true,
+    ) {
+        val kind = radarKindLabel(track.track)
+        RadarBadge(if (kind == state) kind else "$kind · $state", p.manaCyan)
+        VerificationBadge(track.verification, track.independentEvidenceCount)
+    }
+}
+
+@Composable
+private fun RadarNewsCard(news: RadarNewsItem, names: Map<String, String>) {
+    RadarEntryCard(
+        provider = news.provider, title = news.title, detail = news.summary, time = news.publishedAt,
+        url = news.url.takeIf(::isSafeHttpsUrl) ?: news.evidenceUrls.firstOrNull().orEmpty(),
+        sources = reportingSources(names, news.reportedBy, news.source, news.sourceName),
+        elevated = news.isHighImportance,
+    ) {
+        RadarKindBadge(news.kind, news.phase)
+        VerificationBadge(news.verification, news.independentEvidenceCount, news.primaryVerified)
+    }
+}
+
+@Composable
+private fun RadarMetricsCard(feed: RadarFeed, names: Map<String, String>) {
+    val p = LocalManaPalette.current
+    Column(
+        modifier = Modifier.fillMaxWidth().manaGlassCard().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (feed.speed.isNotEmpty()) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Speed, contentDescription = null, tint = p.manaCyan, modifier = Modifier.size(18.dp))
+                RadarSection("社区测速")
+            }
+            feed.speed.forEach { speed ->
+                val source = speed.sourceName.ifBlank { names[speed.source] ?: speed.source.ifBlank { "Agent Speed" } }
+                val metadata = buildList {
+                    add(source)
+                    add(speed.window)
+                    if (speed.samples > 0) add("${speed.samples} 个样本")
+                    if (speed.devices > 0) add("${speed.devices} 台设备")
+                    if (speed.lowSample) add("样本较少")
+                }
+                RadarMetricRow(speed.model, "${speed.tokensPerSecond} tok/s", metadata.joinToString(" · "), p.manaCyan)
+            }
+        }
+        if (feed.ratings.isNotEmpty()) {
+            if (feed.speed.isNotEmpty()) HorizontalDivider(color = p.chipBg)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Icon(Icons.Rounded.Star, contentDescription = null, tint = p.geminiGold, modifier = Modifier.size(18.dp))
+                RadarSection("模型评分")
+            }
+            feed.ratings.forEach { rating ->
+                val source = rating.sourceName.ifBlank { names[rating.source] ?: rating.source.ifBlank { "社区评分" } }
+                val scale = rating.scale.toString().removeSuffix(".0")
+                val samples = if (rating.sampleCount > 0) " · ${rating.sampleCount} 个样本" else ""
+                RadarMetricRow(rating.model, "${rating.score} / $scale", source + samples, p.geminiGold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RadarMetricRow(model: String, value: String, metadata: String, tint: Color) {
+    val p = LocalManaPalette.current
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(model, color = p.textPrimary, fontSize = 13.sp, modifier = Modifier.padding(end = 6.dp))
+            Text(value, color = if (p.isDark) tint else p.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+        Text(metadata, color = p.textSecondary, fontSize = 12.sp)
     }
 }
 
@@ -1809,8 +2038,8 @@ private fun SettingsTab(
                     onToggle = { value -> onUpdateRemote { it.copy(creditExpiryNotificationsEnabled = value) } },
                 )
                 RuleToggleRow(
-                    title = "Codex Radar 重要情报推送",
-                    subtitle = "仅推重置台账、发卡补偿与故障通报；普通资讯静默进雷达页",
+                    title = "重置雷达重要情报推送",
+                    subtitle = "提醒官方服务事故、经核验的重置与发卡补偿，以及重要社区消息。预告和普通资讯不提醒。",
                     checked = remote?.radarNotificationsEnabled == true,
                     enabled = remote != null,
                     onToggle = { value -> onUpdateRemote { it.copy(radarNotificationsEnabled = value) } },

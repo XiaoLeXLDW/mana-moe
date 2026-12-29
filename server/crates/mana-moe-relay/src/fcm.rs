@@ -497,6 +497,21 @@ mod tests {
     use tokio::net::TcpListener;
 
     #[test]
+    fn radar_payload_preserves_event_identity_and_provider() {
+        let wire: Value =
+            serde_json::from_str(include_str!("../../../fixtures/radar-notification.json"))
+                .unwrap();
+        let event = &wire["event"];
+        assert!(should_fcm_push_event(event));
+        let body: Value = serde_json::from_slice(&payload("example", event).unwrap()).unwrap();
+        let data = &body["message"]["data"];
+        for key in ["event_id", "provider", "kind", "title", "message"] {
+            assert_eq!(data[key], event[key]);
+        }
+        assert_eq!(data["priority"], "4");
+    }
+
+    #[test]
     fn python_eligibility() {
         let fixtures: Value =
             serde_json::from_str(include_str!("../../../fixtures/fcm-events.json")).unwrap();

@@ -39,10 +39,10 @@ manamoe://pair?v=1&lan=http%3A%2F%2F127.0.0.1%3A18745&remote=https%3A%2F%2Frelay
 ## `GET /api/v1/health`
 
 ```json
-{"ok":true,"app":"mana-moe-daemon","version":"1.1.1","server_time":1795590000}
+{"ok":true,"app":"mana-moe-daemon","version":"1.2.0","server_time":1795590000}
 ```
 
-中继的 `app` 为 `mana-moe-relay`，另含 `pc_online`、`pc_last_push_at`、`fcm_enabled`、`fcm_devices`、`fcm_last_delivery_at`、`fcm_last_error`。两端的 `version` 均取自各自的 Cargo 包版本。接口路径 `v1`、快照 `schema_version: 1` 和配对 `v=1` 或 `v=2` 各自表示协议版本，不随应用版本递增。Android 1.1.1 的 `versionCode` 为 114。
+中继的 `app` 为 `mana-moe-relay`，另含 `pc_online`、`pc_last_push_at`、`fcm_enabled`、`fcm_devices`、`fcm_last_delivery_at`、`fcm_last_error`。两端的 `version` 均取自各自的 Cargo 包版本。接口路径 `v1`、快照 `schema_version: 1` 和配对 `v=1` 或 `v=2` 各自表示协议版本，不随应用版本递增。Android 1.2.0 的 `versionCode` 为 115。
 
 ## `GET /api/v1/snapshot`
 ```json
@@ -124,17 +124,60 @@ manamoe://pair?v=1&lan=http%3A%2F%2F127.0.0.1%3A18745&remote=https%3A%2F%2Frelay
       "ratings": {"status": "ok", "last_success_at": 1795589800, "last_error": null},
       "speed": {"status": "ok", "last_success_at": 1795589800, "last_error": null}
     },
+    "source_meta": {
+      "home": {
+        "name": "Codex Radar", "domain": "codexradar.com", "provider": "codex",
+        "tier": "community", "operator_group": "radar_network", "status": "ok",
+        "last_success_at": 1795589800, "last_error": null, "stale": false, "item_count": 12
+      }
+    },
+    "service_status": {
+      "codex": {
+        "status": "operational", "label": "OpenAI Codex 官方状态正常", "source": "openai_status",
+        "scope": "Codex Web/API/CLI/IDE/Desktop", "active_incidents": 0, "observed_at": 1795589800
+      },
+      "antigravity": {
+        "status": "operational", "label": "Google 官方状态正常（企业版/Gemini 范围）", "source": "google_status",
+        "scope": "Antigravity Enterprise / Gemini Code Assist / Vertex / Workspace",
+        "active_incidents": 0, "observed_at": 1795589800
+      }
+    },
+    "tracks": [
+      {
+        "id": "codex:hard_reset", "provider": "codex", "track": "hard_reset", "state": "completed",
+        "headline": "Codex 额度重置", "detail": "两个站点独立观测到恢复。", "verification": "corroborated",
+        "independent_evidence_count": 2, "reported_by": ["home", "codex_reset"],
+        "url": "https://codex-reset.com/timeline", "updated_at": "2026-11-25 12:00"
+      }
+    ],
+    "incidents": [],
     "reset_ledger": [
-      {"title": "...", "date": "2026-11-25", "detail": "...", "url": "https://codexradar.com/..."}
+      {
+        "id": "evt_reset_01", "title": "Codex 额度重置", "date": "2026-11-25", "detail": "以个人额度页为准。",
+        "url": "https://codex-reset.com/timeline", "importance": "high", "provider": "codex", "product": "codex",
+        "kind": "direct_reset", "phase": "confirmed", "verification": "corroborated",
+        "ledger_event": "stationmaster:sample", "ledger_kind": "direct", "date_basis": "ledger", "confirmation": "owner",
+        "source": "home", "source_name": "Codex Radar", "reported_by": ["home", "codex_reset"],
+        "independent_evidence_count": 2, "primary_verified": false,
+        "evidence_urls": ["https://codex-reset.com/timeline", "https://codexradar.com/"],
+        "published_at": "2026-11-25 12:00", "published_at_epoch": 1795579200
+      }
     ],
     "news": [
-      {"title": "...", "published_at": "2026-11-25 12:00", "summary": "...", "url": "https://..."}
+      {"id": "news_release_01", "title": "Antigravity 更新", "summary": "优化额度显示。",
+       "published_at": "2026-11-25 12:00", "published_at_epoch": 1795579200,
+       "url": "https://antigravity.google/docs/changelog/", "provider": "antigravity", "product": "antigravity",
+       "source": "antigravity_releases", "source_name": "Antigravity 官方发布", "reported_by": ["antigravity_releases"],
+       "evidence_urls": ["https://antigravity.google/docs/changelog/"], "independent_evidence_count": 1,
+       "kind": "release", "phase": "announced", "importance": "normal", "verification": "official", "primary_verified": false}
     ],
     "ratings": [
-      {"model": "gpt-5.6-sol", "score": 4.8, "sample_count": 120}
+      {"model": "gpt-5.6-sol", "score": 4.8, "sample_count": 120, "provider": "codex",
+       "source": "ratings", "source_name": "Codex Radar 评分", "scale": 10, "metric": "community_rating"}
     ],
     "speed": [
-      {"model": "gpt-5.6-sol", "tokens_per_second": 95.2, "window": "5m"}
+      {"model": "gpt-5.6-sol", "tokens_per_second": 95.2, "window": "5m", "provider": "codex",
+       "source": "speed", "source_name": "Agent Speed (速蹬)", "samples": 240, "devices": 18, "low_sample": false}
     ]
   },
   "recent_events": [
@@ -152,7 +195,33 @@ manamoe://pair?v=1&lan=http%3A%2F%2F127.0.0.1%3A18745&remote=https%3A%2F%2Frelay
 }
 ```
 
-以上为启用 Radar 后的示例。PC 默认返回 `radar.status = "disabled"`，不访问第三方站点。客户端应区分未启用、暂不可用和没有新内容。单个额度的 `stale` 表示该项采样过期，不能据此推断额度为零。中继尚未收到快照时返回 `daemon.status = "waiting_for_pc"`。超过[同步超时](#post-apiv1relaypush)后，中继将已有快照标为 `pc_offline` 和 `stale: true`。
+以上示例已启用重置雷达，仅展示部分来源和条目。单个额度的 `stale` 表示该项采样过期，不能据此推断额度为零。中继尚未收到快照时返回 `daemon.status = "waiting_for_pc"`。超过[同步超时](#post-apiv1relaypush)后，中继将已有快照标为 `pc_offline` 和 `stale: true`。
+
+### 重置雷达字段
+
+快照根级 `schema_version: 1` 不变。`radar` 保留原有字段，新增字段均可选，客户端应兼容缺少这些字段的旧快照。`radar` 对象序列化后最多 512 KiB。
+
+`radar.status` 表示采集状态。电脑端默认 `disabled`，不发起雷达请求。开启后首轮同步前为 `unavailable`。所有来源成功时为 `ok`，至少一个失败时为 `partial_failure`，包括全部失败的情况。`updated_at` 是最近一次有来源成功的 Unix 秒数，尚无成功记录时为 `null`。空列表本身不代表采集失败。中继在 `waiting_for_pc` 时返回占位值 `status: "unavailable"`、`sources: {}`，此时无法判断电脑端开关状态。
+
+| `radar` 字段 | 含义 |
+| --- | --- |
+| `sources` | 电脑端兼容旧客户端的对象，仅含 `home`、`ratings`、`speed`。每项含 `status`（`disabled`、`unavailable`、`ok`、`error`）、`last_success_at`（Unix 秒或 `null`）、`last_error`（字符串或 `null`） |
+| `source_meta` | 按[来源 ID](PRIVACY.md#重置雷达会访问哪些站点)索引的对象。每项除上述三项外还含 `name`、`domain`、`provider`、`tier`（`official` 或 `community`）、`operator_group`（运营方）、`stale`（布尔值，失败后保留旧数据）、`item_count`（合并、裁剪前的条目或组件数）。优先使用该表，不与 `sources` 重复计数 |
+| `service_status` | 对象，键为 `codex` 和 `antigravity`。每项含 `status`（`operational`、`degraded`、`outage`、`unknown`）、`label`、`source`（`openai_status` 或 `google_status`）、`scope`、`active_incidents`（裁剪前的活跃事故数）、`observed_at`（最近来源成功的 Unix 秒或 `null`）。与采集状态分开判断 |
+| `tracks[]` | `id`、`provider`、`track`（`hard_reset` 或 `banked_reset`）、`state`（上游状态或台账阶段）、`headline`、`detail`、`url`、`updated_at`、`verification`、`reported_by`、`independent_evidence_count` |
+| `incidents[]` | `id`、`provider`、`product`、`kind: "incident"`、`title`、`summary`、`status`、`impact`、`active`（布尔值）、`source`、`source_name`、`reported_by`、`url`、`verification: "official"`。另含 `started_at`、`updated_at`、`resolved_at`（可为 `null`）、`started_at_epoch`、`updated_at_epoch`。以 `active` 判断是否仍活跃，保留上游状态和影响级别的未知字符串 |
+| `reset_ledger[]`、`news[]` | 共有 `id`、`provider`、`product`、`title`、`kind`、`phase`、`importance`（`high` 或 `normal`）、`published_at`、`published_at_epoch` 和下述来源、核验字段。台账另有 `date`、`detail`，首页记录还可带 `ledger_event`、`ledger_kind`、`date_basis`、`confirmation` 等原始标记。资讯正文用 `summary` |
+| `ratings[]`、`speed[]` | 均含 `model`、`provider`、`source`、`source_name`。评分含 `score`、`scale`（数值）、`sample_count` 和 `metric`（`community_rating` 或 `benchmark_iq`）。测速含 `tokens_per_second`（数值）、`window`（`5m` 或 `24h`）、`samples` 和 `devices`（非负整数或 `null`）、`low_sample`（布尔值） |
+
+除另行说明外，标识、状态、描述、链接和显示时间均为字符串，计数为非负整数，`*_epoch` 为 Unix 秒。显示时间使用北京时间，缺失的发布时间为 `""`，对应秒数为 `0`。台账和资讯的 `source` 和 `source_name` 标识主来源，`reported_by` 是来源 ID 字符串数组，展示时用 `source_meta[id].name`。`evidence_urls` 为 HTTPS 链接字符串数组，`url` 取首项，缺失时为 `""`。`independent_evidence_count` 统计独立证据，多站转载同一原帖只算一次。
+
+`primary_verified` 为布尔值，表示已核对原帖作者和帖子 ID，不能单凭它判断重置完成。`verification` 可为 `official`（官方确认）、`corroborated`（多源核验）、`curated`（站方确认）、`community`（社区消息）、`unverified`（待核验）或 `conflicted`（证据冲突或已撤回）。
+
+台账的 `kind` 为 `direct_reset` 或 `banked_reset`，资讯为 `news`、`credit_grant`、`quota_policy` 或 `release`。`phase` 为 `scheduled`（预告）、`announced`（公告）、`in_progress`（进行中）、`observed`（已观测）、`confirmed`（已确认）、`completed`（已完成）或 `retracted`（已撤回）。预告和公告都不表示已到账。
+
+雷达来源和条目的 `provider` 可为 `codex`、`antigravity`、`both` 或 `general`。Gemini 归入 `antigravity`。`product` 还可区分 `antigravity_enterprise`、`gemini_api`、`gemini_app` 等范围。
+
+雷达事件在 `recent_events` 中使用 `provider: "radar"`、`priority: 4`，`kind` 为 `reset_ledger`、`news`（含事故）或 `radar_digest`。FCM 的 data 字段均为字符串，仅转发优先级至少为 4 的雷达事件。ntfy 使用固定头 `Title: Mana Moe Radar`，正文首行保留原始标题，Android 据此识别提供方和事件类型。电脑端用 [ntfy 序列 ID](https://docs.ntfy.sh/publish/#updating-notifications) 传递 `evt_radar_` 后的 64 位十六进制摘要。手机从 `sequence_id` 还原事件 ID，与快照和 FCM 去重。旧服务未返回序列 ID 时，仍可按 ntfy 消息 ID 去重。
 
 ## 事件、设置与校准
 

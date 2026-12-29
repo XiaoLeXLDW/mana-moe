@@ -61,6 +61,7 @@ struct State {
     codex_version: u64,
     relay: Value,
     radar: Value,
+    radar_generation: u64,
     agy: Value,
     last_agy: Option<i64>,
     quotas: Value,
@@ -91,6 +92,7 @@ impl App {
             codex_version: 0,
             relay: Value::Null,
             radar: radar::initial_snapshot(&config),
+            radar_generation: 0,
             config,
             agy,
             last_agy,
@@ -159,11 +161,24 @@ impl App {
         self.codex_refresh.notify_one();
         self.agy_refresh.notify_one();
     }
-    pub fn update_radar(&self, snapshot: Value) {
+    pub fn radar_config(&self) -> (Value, u64) {
+        let state = self.state.lock().unwrap();
+        (state.config.clone(), state.radar_generation)
+    }
+    // Commit the snapshot, event log and seen cursor under the same lock as
+    // the toggle. A disabled-then-reenabled provider must discard all three.
+    pub fn update_radar(
+        &self,
+        generation: u64,
+        snapshot: Value,
+        record: impl FnOnce(&Value) -> Result<Vec<Value>>,
+    ) -> Result<Option<Vec<Value>>> {
         let mut state = self.state.lock().unwrap();
-        if state.config["radar"]["enabled"] == true {
-            state.radar = snapshot;
+        if state.radar_generation != generation || state.config["radar"]["enabled"] != true {
+            return Ok(None);
         }
+        state.radar = snapshot;
+        record(&state.config).map(Some)
     }
     pub fn update_relay(&self, config: &Value, status: Value) {
         let mut state = self.state.lock().unwrap();
@@ -180,7 +195,7 @@ impl App {
             "last_sync_at": state.relay["last_sync_at"], "error": state.relay["error"],
             "fcm_devices":state.relay["fcm_devices"]})
     }
-    #[cfg(windows)]
+    #[cfg(any(windows, test))]
     pub fn commit(&self, previous: &Value, next: Value) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         // A phone PATCH can race the bind. Never overwrite a newer configuration.
@@ -197,6 +212,7 @@ impl App {
             self.relay_refresh.notify_one();
         }
         if previous["radar"]["enabled"] != next["radar"]["enabled"] {
+            state.radar_generation += 1;
             state.radar = radar::initial_snapshot(&next);
             self.radar_refresh.notify_one();
         }
@@ -385,6 +401,44 @@ mod tests {
         app.update_codex(&sample, &mut rules, Instant::now(), app.codex_config().1)
             .await?;
         assert_eq!(app.snapshot()["recent_events"][0]["kind"], "credit_expiry");
+        Ok(())
+    }
+
+    #[test]
+    fn radar_toggle_round_trip_discards_in_flight_snapshot_events_and_cursor() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("mana-radar-{}", getrandom::u64().unwrap()));
+        let enabled = json!({"radar":{"enabled":true}});
+        let disabled = json!({"radar":{"enabled":false}});
+        let app = App::new(enabled.clone(), dir.clone());
+        let (_, generation) = app.radar_config();
+        let stale = |epoch| {
+            app.update_radar(epoch, json!({"status":"ok","updated_at":1}), |_| {
+                panic!("stale poll reached event persistence and cursor acceptance")
+            })
+        };
+
+        app.commit(&enabled, disabled.clone())?;
+        let (_, off) = app.radar_config();
+        assert_eq!(off, generation + 1);
+        assert!(stale(off)?.is_none());
+        assert_eq!(app.snapshot()["radar"]["status"], "disabled");
+
+        app.commit(&disabled, enabled.clone())?;
+        let (_, current) = app.radar_config();
+        assert_eq!(current, generation + 2);
+        assert!(stale(generation)?.is_none());
+        assert_eq!(app.snapshot()["radar"], radar::initial_snapshot(&enabled));
+        app.patch(&json!({"rules":{"radar_notifications_enabled":false}}))?;
+        let fresh = json!({"status":"ok","updated_at":2});
+        let result = app.update_radar(current, fresh.clone(), |config| {
+            assert_eq!(config["rules"]["radar_notifications_enabled"], false);
+            Ok(Vec::new())
+        })?;
+        assert!(result.is_some());
+        assert!(stale(generation)?.is_none());
+        assert_eq!(app.snapshot()["radar"], fresh);
+        assert_eq!(app.snapshot()["recent_events"], json!([]));
+        assert!(!dir.join("radar-seen.json").exists());
         Ok(())
     }
 

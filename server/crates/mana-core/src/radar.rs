@@ -1,32 +1,29 @@
 //! Opt-in public Radar feed. Only fixed HTTPS endpoints receive requests.
+mod aggregate;
+mod community;
 mod home;
+mod official;
+mod parsers;
+mod seen;
+mod sources;
 #[cfg(test)]
 mod tests;
+mod verify;
 
-use crate::{atomic_json, read_json, with_file_lock};
-use reqwest::{Client, Response, header, redirect, retry};
+use aggregate::SourceCache;
+use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone};
+use reqwest::{Client, Response, Url, header, redirect, retry};
+pub use seen::Update;
 use serde_json::{Value, json};
-use sha2::{Digest, Sha256};
-use std::{
-    collections::HashSet,
-    io,
-    path::{Path, PathBuf},
-    time::Duration,
+use sources::{Mime, SOURCES};
+use std::{io, path::PathBuf, sync::Arc, time::Duration};
+use tokio::{
+    task::JoinSet,
+    time::{Instant, timeout_at},
 };
 
 const MAX_BYTES: usize = 6 * 1024 * 1024;
-const HOME: &str = "https://codexradar.com/";
-const SOURCES: [(&str, &str); 3] = [
-    ("home", HOME),
-    (
-        "ratings",
-        "https://codexradar.com/api/model-ratings?history=14",
-    ),
-    (
-        "speed",
-        "https://speed-api.codexradar.com/api/agent-speed/public/models?source=all&window=5m",
-    ),
-];
+const PARALLELISM: usize = 4;
 
 pub fn interval(config: &Value) -> Duration {
     let seconds = config["radar"]
@@ -38,17 +35,10 @@ pub fn interval(config: &Value) -> Duration {
 }
 
 pub fn initial_snapshot(config: &Value) -> Value {
-    let status = if config["radar"]["enabled"] == true {
-        "unavailable"
-    } else {
-        "disabled"
-    };
-    let source = json!({"status":status,"last_success_at":null,"last_error":null});
-    json!({"status":status,"updated_at":null,"sources":{"home":source,"ratings":source,"speed":source},
-        "reset_ledger":[],"news":[],"ratings":[],"speed":[]})
+    SourceCache::new(config).snapshot(&verify::Cache::new())
 }
 
-async fn body(mut response: Response) -> Option<String> {
+async fn body(mut response: Response, kind: Mime, limit: usize) -> Option<String> {
     let mime = response
         .headers()
         .get(header::CONTENT_TYPE)?
@@ -58,25 +48,75 @@ async fn body(mut response: Response) -> Option<String> {
         .next()?
         .trim()
         .to_ascii_lowercase();
-    if !response.status().is_success()
-        || !matches!(
-            mime.as_str(),
-            "text/html" | "application/json" | "application/ld+json"
-        )
-        || response
-            .content_length()
-            .is_some_and(|n| n > MAX_BYTES as u64)
+    if response.status() != reqwest::StatusCode::OK
+        || !kind.accepts(&mime)
+        || response.content_length().is_some_and(|n| n > limit as u64)
     {
         return None;
     }
     let mut data = Vec::new();
     while let Some(chunk) = response.chunk().await.ok()? {
-        if chunk.len() > MAX_BYTES - data.len() {
+        if chunk.len() > limit - data.len() {
             return None;
         }
         data.extend_from_slice(&chunk);
     }
-    Some(String::from_utf8_lossy(&data).into_owned())
+    String::from_utf8(data).ok()
+}
+
+// Only the known endpoint URLs are fetched. Strip private query parameters even
+// on display links, and never reinterpret a relative URL against a vendor host.
+fn safe_url(s: &str) -> Option<String> {
+    if s.len() > 2048
+        || !s.trim().get(..8)?.eq_ignore_ascii_case("https://")
+        || s.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let mut url = Url::parse(s.trim()).ok()?;
+    if url.scheme() != "https"
+        || url.host().is_none()
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    url.set_query(None);
+    url.set_fragment(None);
+    (url.as_str().len() <= 2048).then(|| url.into())
+}
+
+fn beijing_offset() -> FixedOffset {
+    FixedOffset::east_opt(8 * 3600).unwrap()
+}
+
+fn epoch(s: &str) -> Option<i64> {
+    if s.len() > 96 {
+        return None;
+    }
+    if let Ok(dt) = DateTime::parse_from_rfc3339(s).or_else(|_| DateTime::parse_from_rfc2822(s)) {
+        return Some(dt.timestamp());
+    }
+    let dt = s
+        .replace(' ', "T")
+        .parse::<NaiveDateTime>()
+        .ok()
+        .or_else(|| NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M").ok())
+        .or_else(|| s.parse::<NaiveDate>().ok()?.and_hms_opt(0, 0, 0))?;
+    Some(
+        beijing_offset()
+            .from_local_datetime(&dt)
+            .single()?
+            .timestamp(),
+    )
+}
+
+fn beijing(time: i64) -> String {
+    beijing_offset()
+        .timestamp_opt(time, 0)
+        .single()
+        .map(|dt| dt.format("%Y-%m-%d %H:%M").to_string())
+        .unwrap_or_default()
 }
 
 struct Text {
@@ -122,85 +162,60 @@ fn text(s: &str, limit: usize) -> String {
     text.value
 }
 
-fn parse(name: &str, raw: &str) -> Option<Value> {
-    if name == "home" {
-        return home::parse(raw);
-    }
-    let data: Value = serde_json::from_str(raw).ok()?;
-    if data["ok"] == false {
-        return None;
-    }
-    let items = match name {
-        "ratings" => data["models"].as_array()?,
-        "speed" if data["contract"] == "deng-speed-public/1" => data["items"].as_array()?,
-        _ => return None,
-    };
-    let entries: Vec<_> = if name == "ratings" {
-        items
-            .iter()
-            .filter_map(|item| {
-                let model = item["id"].as_str().filter(|s| !s.trim().is_empty())?;
-                let count = item["count"].as_u64()?;
-                item["average"].as_f64()?;
-                Some(json!({"model":text(model,100),"score":item["average"],"sample_count":count}))
-            })
-            .take(100)
-            .collect()
-    } else {
-        let window = data["window"]
-            .as_str()
-            .filter(|s| !s.trim().is_empty() && s.chars().take(21).count() <= 20)?;
-        items.iter().filter_map(|item| {
-            let model = item["model"].as_str().filter(|s| !s.trim().is_empty())?;
-            item["outputTokS"].as_f64()?;
-            Some(json!({"model":text(model,100),"tokens_per_second":item["outputTokS"],"window":window}))
-        }).take(100).collect()
-    };
-    if !items.is_empty() && entries.is_empty() {
-        return None;
-    }
-    Some(json!({(name):entries}))
-}
-
 pub struct Provider {
     data: Value,
+    cache: Arc<SourceCache>,
     path: PathBuf,
     seen: io::Result<Option<Vec<String>>>,
 }
 
-pub struct Update {
-    pub event: Option<Value>,
-    keys: Vec<String>,
-}
-
-fn read_seen(path: &Path) -> io::Result<Option<Vec<String>>> {
-    let mut keys: Vec<String> = match read_json(path) {
-        Ok(raw) => serde_json::from_value(raw)?,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(e) => return Err(e),
-    };
-    if keys.iter().any(String::is_empty) {
-        return Err(io::ErrorKind::InvalidData.into());
+// Start only four requests, including when called for the oEmbed phase. Dropping
+// the set aborts outstanding requests and leaves completed results intact.
+async fn bounded<T: Send + 'static>(
+    jobs: impl Iterator<Item = impl Future<Output = T> + Send + 'static>,
+    deadline: Instant,
+) -> Vec<T> {
+    let mut jobs = jobs.fuse();
+    let mut tasks = JoinSet::new();
+    let mut results = Vec::new();
+    while Instant::now() < deadline {
+        while tasks.len() < PARALLELISM {
+            let Some(job) = jobs.next() else { break };
+            tasks.spawn(job);
+        }
+        match timeout_at(deadline, tasks.join_next()).await {
+            Ok(Some(Ok(value))) => results.push(value),
+            Ok(Some(Err(_))) => continue,
+            _ => break,
+        }
     }
-    keys.truncate(400);
-    Ok(Some(keys))
+    results
 }
 
 impl Provider {
     pub fn new(config: &Value, path: PathBuf) -> Self {
-        let data = initial_snapshot(config);
-        let seen = read_seen(&path);
-        Self { data, path, seen }
+        let cache = Arc::new(SourceCache::new(config));
+        let data = cache.snapshot(&verify::Cache::new());
+        let seen = seen::read_seen(&path);
+        Self {
+            data,
+            cache,
+            path,
+            seen,
+        }
     }
 
     pub fn snapshot(&self) -> Value {
-        self.data.clone()
+        let mut snapshot = self.data.clone();
+        aggregate::trim(&mut snapshot);
+        snapshot
     }
 
     pub async fn poll(&mut self) {
         if self.data["status"] == "disabled" {
             return;
         }
+        let deadline = Instant::now() + Duration::from_secs(35);
         let client = Client::builder()
             .https_only(true)
             .redirect(redirect::Policy::none())
@@ -211,172 +226,77 @@ impl Provider {
                 " (+https://github.com/XiaoLeXLDW/mana-moe)"
             ))
             .timeout(Duration::from_secs(10))
-            .build();
-        for (name, url) in SOURCES {
-            let raw = if let Ok(client) = &client
-                && let Ok(response) = client
-                    .get(url)
-                    .header(header::ACCEPT, "text/html,application/json")
+            .build()
+            .ok();
+        let jobs = SOURCES.iter().map(|s| {
+            let client = client.clone();
+            async move {
+                let response = client?
+                    .get(s.url)
+                    .header(header::ACCEPT, s.mime_kind.accept())
                     .send()
                     .await
-            {
-                body(response).await
-            } else {
-                None
-            };
-            self.update(name, raw.as_deref(), chrono::Utc::now().timestamp());
+                    .ok()?;
+                let raw = body(response, s.mime_kind, MAX_BYTES).await?;
+                let parsed = tokio::task::spawn_blocking(move || parsers::parse(s.id, &raw))
+                    .await
+                    .ok()??;
+                Some((s.id, parsed))
+            }
+        });
+        // Reserve time for merging and serializing even when many hosts time out.
+        let requests_until = deadline - Duration::from_secs(1);
+        let mut results: std::collections::HashMap<_, _> = bounded(jobs, requests_until)
+            .await
+            .into_iter()
+            .flatten()
+            .collect();
+        let now = chrono::Utc::now().timestamp();
+        let cache = Arc::make_mut(&mut self.cache);
+        for s in SOURCES {
+            cache.update(s, results.remove(s.id), now);
+        }
+        if let Some(client) = client {
+            verify::check(&client, &self.cache.data, requests_until).await;
+        }
+        // Joining large feeds must not block the runtime or commit a late
+        // result. The in-flight task has only a read-only cache reference.
+        let cache = self.cache.clone();
+        let merge = tokio::task::spawn_blocking(move || cache.snapshot(&verify::cache()));
+        if let Ok(Ok(view)) = timeout_at(deadline, merge).await {
+            self.data = view;
+        } else {
+            self.aggregation_failed();
         }
     }
 
-    fn update(&mut self, name: &str, raw: Option<&str>, now: i64) {
-        if let Some(Value::Object(fields)) = raw.and_then(|s| parse(name, s)) {
-            self.data.as_object_mut().unwrap().extend(fields);
-            self.data["updated_at"] = now.into();
-            self.data["sources"][name] =
-                json!({"status":"ok","last_success_at":now,"last_error":null});
-        } else {
-            let source = &mut self.data["sources"][name];
-            source["status"] = "error".into();
-            source["last_error"] = "public source unavailable or unsupported".into();
-        }
-        self.data["status"] = if SOURCES
-            .iter()
-            .all(|(source, _)| self.data["sources"][source]["status"] == "ok")
-        {
-            "ok"
-        } else {
-            "partial_failure"
-        }
-        .into();
-    }
-
-    pub fn changes(&self, config: &Value) -> Option<Update> {
-        if self.data["sources"]["home"]["status"] != "ok" {
-            return None;
-        }
-        let seen = self.seen.as_ref().ok()?;
-        let notify = seen.is_some()
-            && config["radar_notifications"]["enabled"] != false
-            && config["rules"]["radar_notifications_enabled"] != false;
-        let previous = seen.as_deref().unwrap_or_default();
-        let mut keys = Vec::new();
-        let mut unique = HashSet::new();
-        let mut high = Vec::new();
-        for category in ["reset_ledger", "news"] {
-            for item in self.data[category].as_array()? {
-                let key = fingerprint(category, item);
-                if unique.insert(key.clone()) {
-                    if notify
-                        && !previous.contains(&key)
-                        && classify_radar_importance(category, item) == "high"
-                    {
-                        high.push((
-                            category,
-                            item["title"].as_str().unwrap_or("重要信息更新"),
-                            key.clone(),
-                        ));
-                    }
-                    keys.push(key);
+    fn aggregation_failed(&mut self) {
+        self.data["status"] = "partial_failure".into();
+        for key in ["sources", "source_meta"] {
+            for state in self.data[key].as_object_mut().unwrap().values_mut() {
+                state["status"] = "error".into();
+                state["last_error"] = "radar aggregation unavailable".into();
+                if key == "source_meta" {
+                    state["stale"] = (!state["last_success_at"].is_null()).into();
                 }
             }
         }
-        keys.extend(
-            previous
-                .iter()
-                .filter(|key| unique.insert((*key).clone()))
-                .cloned(),
+        self.data["service_status"] = official::services(
+            &Value::Null,
+            &self.data["source_meta"],
+            self.data["incidents"].as_array().unwrap(),
         );
-        keys.truncate(400);
-        Some(Update {
-            event: notification(&high),
-            keys,
-        })
     }
-
-    /// Advance only after any new notification has reached the event log.
-    pub fn accept(&mut self, update: Update) {
-        let Ok(previous) = &self.seen else { return };
-        let mut keys = update.keys;
-        let result = with_file_lock(&self.path, || {
-            // Preserve fingerprints another process accepted while this
-            // notification was in flight. Never publish over unreadable data.
-            let current = read_seen(&self.path)?;
-            if &current != previous
-                && let Some(current) = current
-            {
-                let mut unique = HashSet::new();
-                keys.extend(current);
-                keys.retain(|key| unique.insert(key.clone()));
-                keys.truncate(400);
-            }
-            atomic_json(&self.path, &json!(keys))
-        });
-        if result.is_ok() {
-            self.seen = Ok(Some(keys));
-        }
-    }
-}
-
-fn notification(high: &[(&str, &str, String)]) -> Option<Value> {
-    let (kind, title, message) = match high {
-        [] => return None,
-        [(category, headline, _)] => {
-            let title = if *category == "reset_ledger" {
-                "Codex 站方重置台账"
-            } else {
-                "Codex 重要情报"
-            };
-            (
-                *category,
-                title.to_owned(),
-                headline.chars().take(160).collect(),
-            )
-        }
-        items => {
-            let count = items.len();
-            let mut lines: Vec<_> = items
-                .iter()
-                .take(3)
-                .map(|(_, s, _)| format!("• {:.70}", s))
-                .collect();
-            if count > 3 {
-                lines.push(format!("… 另有 {} 条，详见雷达板块", count - 3));
-            }
-            (
-                "radar_digest",
-                format!("Codex 重要雷达 ({count} 条)"),
-                lines.join("\n"),
-            )
-        }
-    };
-    // Use all new fingerprints, even those omitted from the digest preview.
-    let mut keys: Vec<_> = high.iter().map(|(_, _, key)| key.as_str()).collect();
-    keys.sort_unstable();
-    let event_id = format!("evt_radar_{:x}", Sha256::digest(keys.concat()));
-    Some(
-        json!({"event_id":event_id,"provider":"radar","kind":kind,"priority":4,"title":title,"message":message}),
-    )
-}
-
-fn fingerprint(category: &str, item: &Value) -> String {
-    let field = |key: &str| item[key].as_str().unwrap_or_default();
-    let stamp = if field("date").is_empty() {
-        field("published_at")
-    } else {
-        field("date")
-    };
-    // Python's default json.dumps separates array elements with comma + space.
-    let parts = [
-        category,
-        field("title").trim(),
-        field("url").trim(),
-        stamp.trim(),
-    ]
-    .map(|s| serde_json::to_string(s).unwrap());
-    format!("{:x}", Sha256::digest(format!("[{}]", parts.join(", "))))
 }
 
 fn classify_radar_importance(category: &str, item: &Value) -> &'static str {
+    if item["kind"] == "release"
+        || ["title", "summary", "detail"]
+            .iter()
+            .any(|k| item[*k].as_str().is_some_and(aggregate::negative))
+    {
+        return "normal";
+    }
     if category == "reset_ledger" || item["importance"] == "high" {
         return "high";
     }

@@ -275,6 +275,8 @@ impl State {
                 .unwrap()
                 .extend(incoming);
         }
+        // FCM eligibility only filters the queue. Preserve the full v1 snapshot,
+        // including optional Radar fields and lower-priority event history.
         data["snapshot"] = snap.clone();
         Ok(())
     }

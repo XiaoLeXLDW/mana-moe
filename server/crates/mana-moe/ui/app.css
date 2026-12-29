@@ -201,6 +201,14 @@ progress::-webkit-progress-value {background:linear-gradient(90deg,var(--tone),c
 .thresholds {grid-template-columns:repeat(3,minmax(0,1fr))}
 .thresholds .field>span {width:145px}
 .switches {justify-content:space-between; padding:5px 0; flex-wrap:wrap; gap:12px}
+#radar-live-summary {display:grid; gap:8px; overflow-wrap:anywhere}
+#radar-live-summary summary {cursor:pointer; color:var(--accent); width:fit-content}
+#radar-live-summary p {margin-block:7px}
+.radar-source {
+  display:grid; grid-template-columns:1fr 1fr auto 54px; align-items:center; gap:10px;
+  padding-block:5px; border-top:1px solid var(--edge);
+}
+.radar-source .chip {justify-self:end; padding:2px 6px; white-space:nowrap}
 #exclusions button {max-width:100%; white-space:normal; height:auto; padding:5px 12px; border-radius:20px; background:var(--pale); overflow-wrap:anywhere}
 #exclusions select {width:auto; max-width:240px}
 section[data-page=logs] {display:flex; flex-direction:column}

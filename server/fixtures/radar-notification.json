@@ -1,0 +1,19 @@
+{
+  "event": {
+    "event_id": "evt_radar_4c9d45bf4da7daef18b10334eb87bcac0ec961541b013eecb31e77909cc53591",
+    "provider": "radar",
+    "kind": "reset_ledger",
+    "priority": 4,
+    "title": "Radar · Antigravity 额度重置（站方核验）",
+    "message": "模拟 Gemini 额度重置"
+  },
+  "ntfy": {
+    "event": "message",
+    "id": "example12345",
+    "time": 1798503120,
+    "sequence_id": "4c9d45bf4da7daef18b10334eb87bcac0ec961541b013eecb31e77909cc53591",
+    "priority": 4,
+    "title": "Mana Moe Radar",
+    "message": "Radar · Antigravity 额度重置（站方核验）\n模拟 Gemini 额度重置"
+  }
+}

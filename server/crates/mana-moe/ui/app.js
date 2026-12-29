@@ -386,6 +386,70 @@ function exclusions() {
       ${choices.map(q => `<option value="${esc(q.id)}">${esc(q.label)} · ${esc(q.id)}</option>`).join('')}
     </select></div>`;
 }
+// Display only. The Rust collector owns all requests.
+const radarEndpoints = {
+  home: 'https://codexradar.com/',
+  ratings: 'https://codexradar.com/api/model-ratings?history=14',
+  speed: 'https://speed-api.codexradar.com/api/agent-speed/public/models?source=all&window=5m',
+  geminiradar_ledger: 'https://geminiradar.com/reset-forecast/ledger.json',
+  geminiradar_home: 'https://geminiradar.com/',
+  geminiradar_iq: 'https://geminiradar.com/model-iq-data.json',
+  nextreset_codex: 'https://nextreset.org/api/v1/events.json',
+  nextreset_gemini: 'https://nextreset.net/api/gemini',
+  codex_reset: 'https://codex-reset.com/api/timeline',
+  reset_tracker: 'https://reset-tracker.com/api/v1/resets.json',
+  didcodexreset: 'https://didcodexreset.com/openapi/v1/records?lang=zh-CN',
+  agyreset: 'https://agyreset.com/openapi/v1/records?lang=zh-CN',
+  resetbell_codex: 'https://resetbell.dev/api/v1/updates/changes?provider=codex&limit=30',
+  resetbell_gemini: 'https://resetbell.dev/api/v1/updates/changes?provider=gemini&limit=20',
+  antigravity_resets: 'https://antigravity-resets.com/api/v1/resets',
+  openai_summary: 'https://status.openai.com/api/v2/summary.json',
+  openai_incidents: 'https://status.openai.com/api/v2/incidents.json',
+  openai_atom: 'https://status.openai.com/feed.atom',
+  google_cloud_incidents: 'https://status.cloud.google.com/incidents.json',
+  google_workspace_incidents: 'https://www.google.com/appsstatus/dashboard/incidents.json',
+  antigravity_releases: 'https://antigravity.google/assets/data/releases-live.json',
+  antigravity_blog: 'https://antigravity.google/blog/rss.xml',
+  tokrate_speed: 'https://tokrate.dev/api/public/v1/board?window=24h',
+};
+function radarSummary(radar, expanded = false) {
+  const state = radar?.status ?? (config.radar.enabled ? 'unavailable' : 'disabled');
+  const overall = state === 'disabled' ? chip('已关闭') : state === 'ok' ? chip('全部正常','green')
+    : state === 'partial_failure' ? chip('部分来源异常','amber') : chip('等待首轮同步','cyan');
+  const sources = Object.entries(radar?.source_meta ?? {}).filter(([, source]) =>
+    source && typeof source === 'object' && !Array.isArray(source));
+  if (!sources.length && radar?.sources) {
+    const legacy = {home: 'Codex Radar', ratings: 'Codex Radar 评分', speed: 'Agent Speed (速蹬)'};
+    for (const [id, name] of Object.entries(legacy)) {
+      const domain = id === 'speed' ? 'speed-api.codexradar.com' : 'codexradar.com';
+      if (radar.sources[id]) sources.push([id, {...radar.sources[id], name, domain, tier: 'community'}]);
+    }
+  }
+  const healthy = sources.filter(([, source]) => source.status === 'ok' && !source.stale).length;
+  function service(key, name) {
+    const item = radar?.service_status?.[key];
+    if (!item || state === 'disabled') return '';
+    const [label, color] = item.status === 'operational' ? ['正常','green'] : item.status === 'degraded' ? ['性能下降','amber']
+      : item.status === 'outage' ? ['中断','red'] : ['未知',''];
+    const detail = [item.label, item.scope].filter(Boolean).join(' · ');
+    const count = Number.isInteger(item.active_incidents) && item.active_incidents > 0 ? ' (' + item.active_incidents + ')' : '';
+    return `<span title="${esc(detail)}">${chip(name + ' · ' + label + count, color)}</span>`;
+  }
+  const services = service('codex','Codex') + service('antigravity','Gemini · AGY');
+  const rows = sources.map(([id, source]) => {
+    const tier = source.tier === 'official' ? chip('官方','cyan') : chip('社区');
+    const health = source.stale ? chip('已过期','amber') : source.status === 'ok' ? chip('OK','green')
+      : source.status === 'unavailable' ? chip('待采集','cyan') : source.status === 'disabled' ? chip('未开启') : chip('异常','amber');
+    const url = Object.hasOwn(radarEndpoints, id) ? radarEndpoints[id] : source.domain;
+    return `<div class="radar-source"><span>${esc(source.name || id)}</span><small title="${esc(source.domain)}">${esc(url)}</small>${tier}${health}</div>`;
+  }).join('');
+  return `<div class="row wrap" role="status"><small>雷达采集</small>${overall}
+    ${sources.length && state !== 'disabled' ? `<small>${healthy}/${sources.length} 来源正常</small>` : ''}
+    ${services ? '<small>官方服务</small>' + services : ''}</div>
+    <details${expanded ? ' open' : ''}><summary>来源明细与访问范围</summary>
+      <p>下表列出官方状态、发布动态和社区数据的固定请求地址。仅在核验白名单中官方账号的公开原帖时，另向 https://publish.x.com/oembed 提交公开帖子链接和 omit_script=true。</p>
+      ${rows}</details>`;
+}
 function rules() {
   return panel('drop','额度下降提醒', `<div class="thresholds">
     ${input('rules.quota_drop_step_percent','常规步长（%）','number')}
@@ -398,7 +462,8 @@ function rules() {
       ${toggle('额度重置','rules.reset_notifications_enabled')}
       ${toggle('重置时间变化','rules.reset_time_notifications_enabled')}
       ${toggle('重置券到期','rules.credit_expiry_notifications_enabled')}</div>`) +
-    panel('radar','雷达', '<p>开启后将定时访问第三方网站 codexradar.com，获取公开资讯、评分和速度。这些数据与个人额度无关。关闭提醒后仍会刷新。</p>',
+    panel('radar','重置雷达', `<p>默认关闭。开启后定时读取 Codex 和 Antigravity / Gemini 的官方动态与多家社区的公开数据，不发送个人额度、账号、Cookie 或令牌。只关「雷达提醒」仍会刷新，关闭「启用雷达」并保存后停止所有雷达外部请求。</p>
+      <div id="radar-live-summary">${radarSummary(snapshot.radar)}</div>`,
       toggle('启用雷达','radar.enabled') + toggle('雷达提醒','rules.radar_notifications_enabled')) +
     panel('mute','不提醒的窗口', exclusions()) +
     panel('moon','免打扰', `<div class="grid quiet">${input('rules.quiet_hours.start','开始时间','time')}
@@ -690,6 +755,12 @@ async function refresh() {
   status();
   if (page === 'overview' && (recovered || ['quotas','credits','rules','paths'].some(key =>
     JSON.stringify(previous[key]) !== JSON.stringify(snapshot[key])) || previous.relay.error !== snapshot.relay.error)) renderOverview();
+  // settings() resets the draft and replaces even the input being edited.
+  const live = page === 'rules' && $('#radar-live-summary');
+  if (live && ['status','sources','source_meta','service_status'].some(key =>
+    JSON.stringify(previous.radar?.[key]) !== JSON.stringify(snapshot.radar?.[key]))) {
+    live.innerHTML = radarSummary(snapshot.radar, $('#radar-live-summary details')?.open);
+  }
   if (page === 'about' && !$('#content input')?.disabled) {
     const current = await rpc('autostart').catch(() => null);
     if (request !== refreshSequence) return;

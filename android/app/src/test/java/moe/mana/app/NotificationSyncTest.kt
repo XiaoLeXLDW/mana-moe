@@ -6,11 +6,13 @@ import moe.mana.app.notify.ManaNotifier
 import moe.mana.app.notify.fcmEventId
 import moe.mana.app.sync.shouldRetrySync
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class NotificationSyncTest {
     private val now = 1_700_000_000L
@@ -91,6 +93,63 @@ class NotificationSyncTest {
         }
         assertTrue(replay.deliveredIds.isEmpty())
         assertEquals(now - 1, replay.ntfySince)
+    }
+
+    @Test
+    fun radarMarkersTakePrecedenceOverGeminiAndCodexQuotaTitles() {
+        val events = ManaJson.parseNtfyNdjson("""
+            {"event":"message","id":"one","time":$now,"priority":4,"title":"Radar · Gemini 重置公告"}
+            {"event":"message","id":"two","time":$now,"priority":4,"title":"Antigravity RADAR","message":"重置卡已发放"}
+            {"event":"message","id":"three","time":$now,"priority":4,"title":"Gemini","message":"重置雷达 · Gemini\n服务异常"}
+            {"event":"message","id":"four","time":$now,"priority":4,"title":"Codex","message":"Codex 站方重置台账\n恢复"}
+            {"event":"message","id":"five","time":$now,"priority":4,"title":"Gemini","tags":["bell","radar"]}
+            {"event":"message","id":"six","time":$now,"priority":3,"title":"Gemini 雷达预告"}
+            {"event":"message","id":"seven","time":$now,"priority":3,"title":"Gemini 额度已重置"}
+            {"event":"message","id":"eight","time":$now,"priority":4,"title":"Codex 额度下降提醒"}
+        """.trimIndent())
+        val byId = events.associateBy { it.eventId }
+        assertEquals(8, events.size)
+        assertEquals(6, events.count { it.provider == "radar" })
+        assertEquals("radar", byId.getValue("ntfy:one").provider)
+        assertEquals("reset_ledger", byId.getValue("ntfy:one").kind)
+        assertEquals("antigravity", byId.getValue("ntfy:seven").provider)
+        assertEquals("codex", byId.getValue("ntfy:eight").provider)
+        assertEquals("mana_radar", ManaNotifier.CHANNEL_RADAR)
+        val delivery = ManaNotifier.deliverUnseen(events, emptySet(), now) { true }
+        assertEquals(byId.keys - "ntfy:six", delivery.deliveredIds)
+    }
+
+    @Test
+    fun geminiRadarFromCompanionHasOneIdentityAcrossNtfyFcmAndSnapshot() {
+        val wire = JSONObject(File("../../server/fixtures/radar-notification.json").readText())
+        val published = wire.getJSONObject("ntfy")
+        val event = wire.getJSONObject("event").put("created_at", published.getLong("time"))
+        val expected = ManaJson.parseEventsArray(JSONArray().put(event)).single()
+        val received = ManaJson.parseNtfyNdjson(published.toString()).single()
+        assertEquals("radar", received.provider)
+        assertEquals(expected.copy(deliveredNtfy = true), received)
+        val fcm = fcmEventId(event.getString("event_id"), "transport")
+        val replay = ManaNotifier.deliverUnseen(listOf(expected, received), setOf(fcm), expected.createdAt) {
+            error("Duplicate notification")
+        }
+        assertEquals(expected.createdAt - 1, replay.ntfySince)
+        published.put("sequence_id", "unrelated")
+        assertEquals("ntfy:example12345", ManaJson.parseNtfyNdjson(published.toString()).single().eventId)
+    }
+
+    @Test
+    fun pcRadarHeaderKeepsTheProviderAndInfersTheKindFromTheOriginalTitle() {
+        val events = ManaJson.parseNtfyNdjson("""
+            {"event":"message","id":"reset","time":$now,"priority":4,"title":"Mana Moe Radar","message":"Radar · Antigravity 重置卡（原帖已验）\n示例"}
+            {"event":"message","id":"incident","time":$now,"priority":4,"title":"Mana Moe Radar","message":"Radar · Gemini 官方服务异常\n示例"}
+            {"event":"message","id":"digest","time":$now,"priority":4,"title":"Mana Moe Radar","message":"Radar · 重要情报（2 条）\n示例"}
+        """.trimIndent())
+        assertEquals(3, events.size)
+        assertTrue(events.all { it.provider == "radar" && it.priority == 4 })
+        assertEquals(
+            mapOf("ntfy:reset" to "reset_ledger", "ntfy:incident" to "news", "ntfy:digest" to "radar_digest"),
+            events.associate { it.eventId to it.kind },
+        )
     }
 
     @Test
